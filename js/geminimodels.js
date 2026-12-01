@@ -154,11 +154,13 @@
   function fetchAvailable() {
     const key = SB.Store.getApiKey();
     if (!key) return Promise.reject(new Error('Add your API key first, then refresh the list.'));
+    const bad = SB.keyProblem(key);
+    if (bad) return Promise.reject(new Error(bad));
     return fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',
       { headers: { 'x-goog-api-key': key } })
       .catch(function (e) {
         const kind = SB.netKind(e);
-        if (kind) throw SB.netError(kind);
+        if (kind) throw SB.netError(kind, e);
         throw e;
       })
       .then(function (r) {

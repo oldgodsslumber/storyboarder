@@ -322,8 +322,13 @@
 
   /* ---------- API key (local only) ---------- */
 
-  function getApiKey() { try { return localStorage.getItem(KEY_API) || ''; } catch (e) { return ''; } }
-  function setApiKey(v) { try { v ? localStorage.setItem(KEY_API, v) : localStorage.removeItem(KEY_API); } catch (e) { } }
+  /* Invisible paste debris (zero-width spaces, NBSP) is stripped both ways, so a
+     key already saved with it starts working without being re-entered. */
+  function getApiKey() { try { return SB.cleanKey(localStorage.getItem(KEY_API)); } catch (e) { return ''; } }
+  function setApiKey(v) {
+    v = SB.cleanKey(v);
+    try { v ? localStorage.setItem(KEY_API, v) : localStorage.removeItem(KEY_API); } catch (e) { }
+  }
 
   /* Where the local (OpenAI-compatible) server lives. Per browser, not per
    * project: it is a fact about this machine, and a .storyboard passed to

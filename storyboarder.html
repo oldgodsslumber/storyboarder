@@ -1586,7 +1586,7 @@ body.stock-dragging .frame{outline:1px dashed color-mix(in srgb, var(--accent) 5
 </style>
 </head>
 <body>
-<script>window.SB_BUILD = "2026-11-23 17:16 · 7919129+";</script>
+<script>window.SB_BUILD = "2026-12-01 18:37 · 38b1d12+";</script>
 
 <div id="app">
 
@@ -1854,8 +1854,13 @@ window.SB = window.SB || {};
     if (e.localApi) return null;
     if (e.blocked) return e.netKind || 'blocked';
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
-    /* fetch itself rejecting — CORS, a proxy, DNS. No response ever arrived. */
-    if (typeof TypeError !== 'undefined' && e instanceof TypeError) return 'blocked';
+    /* fetch itself rejecting — CORS, a proxy, DNS. No response ever arrived.
+     * Matched by message, NOT by `instanceof TypeError`: every caller hands
+     * this its whole pipeline's errors, and a TypeError is also what a reply
+     * of an unexpected shape throws ("Cannot read properties of undefined"),
+     * or fetch refusing a key with a hidden character in it ("Failed to
+     * execute 'fetch'… non ISO-8859-1 code point"). Reading those as the
+     * proxy sent people to AI Studio for a problem AI Studio cannot fix. */
     if (/failed to fetch|networkerror|load failed|network request failed/i.test(String(e.message || e))) {
       return 'blocked';
     }
@@ -1874,11 +1879,30 @@ window.SB = window.SB || {};
     return /^<|<html|<!doctype/i.test(t);
   };
 
-  SB.netError = function (kind) {
+  /* cause: the browser's own error, kept so the dialog can show what it said. */
+  SB.netError = function (kind, cause) {
     const err = new Error(kind === 'offline' ? OFFLINE_MSG : BLOCKED_MSG);
     err.blocked = true;
     err.netKind = kind === 'offline' ? 'offline' : 'blocked';
+    if (cause) err.detail = String((cause && cause.message) || cause);
     return err;
+  };
+
+  /* A Gemini key is printable ASCII (AIza… letters, digits, - and _). A key
+   * pasted out of Teams, Outlook or a PDF can carry a zero-width space or a
+   * curly character that trim() leaves alone; fetch then refuses the header
+   * with a TypeError before anything is sent. Say that, rather than guess. */
+  SB.cleanKey = function (k) {
+    return String(k || '').replace(/[\s ​-‍⁠﻿]/g, '');
+  };
+  SB.keyProblem = function (k) {
+    if (!k) return null;
+    if (/[^\x21-\x7E]/.test(k)) {
+      return 'Your Gemini API key contains a character that cannot be sent (often from pasting ' +
+        'it out of an email, chat or PDF). Open Settings → API, delete the key, and paste it ' +
+        'again straight from aistudio.google.com.';
+    }
+    return null;
   };
 
   /* Show the way out and offer to run the failed thing again. Returns false for
@@ -1912,6 +1936,12 @@ window.SB = window.SB || {};
       body.appendChild(SB.el('p', 'pp-note',
         'It opens in a new tab. Accept there, come back, and try again — it only has to be ' +
         'done once in this browser.'));
+      body.appendChild(SB.el('p', 'pp-note',
+        'Already accepted and still seeing this? Then the network is blocking the API itself ' +
+        '(generativelanguage.googleapis.com), which AI Studio’s own page does not use — ' +
+        'try off the VPN, or ask IT to allow that address.'));
+      const said = err.detail || (!err.blocked && err.message);
+      if (said) body.appendChild(SB.el('p', 'pp-note dim', 'Browser said: ' + said));
 
       const help = SB.el('p', 'pp-note');
       help.appendChild(document.createTextNode('No key yet? '));
@@ -3433,11 +3463,13 @@ window.SB = window.SB || {};
   function fetchAvailable() {
     const key = SB.Store.getApiKey();
     if (!key) return Promise.reject(new Error('Add your API key first, then refresh the list.'));
+    const bad = SB.keyProblem(key);
+    if (bad) return Promise.reject(new Error(bad));
     return fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',
       { headers: { 'x-goog-api-key': key } })
       .catch(function (e) {
         const kind = SB.netKind(e);
-        if (kind) throw SB.netError(kind);
+        if (kind) throw SB.netError(kind, e);
         throw e;
       })
       .then(function (r) {
@@ -14752,8 +14784,13 @@ window.SB = window.SB || {};
 
   /* ---------- API key (local only) ---------- */
 
-  function getApiKey() { try { return localStorage.getItem(KEY_API) || ''; } catch (e) { return ''; } }
-  function setApiKey(v) { try { v ? localStorage.setItem(KEY_API, v) : localStorage.removeItem(KEY_API); } catch (e) { } }
+  /* Invisible paste debris (zero-width spaces, NBSP) is stripped both ways, so a
+     key already saved with it starts working without being re-entered. */
+  function getApiKey() { try { return SB.cleanKey(localStorage.getItem(KEY_API)); } catch (e) { return ''; } }
+  function setApiKey(v) {
+    v = SB.cleanKey(v);
+    try { v ? localStorage.setItem(KEY_API, v) : localStorage.removeItem(KEY_API); } catch (e) { }
+  }
 
   /* Where the local (OpenAI-compatible) server lives. Per browser, not per
    * project: it is a fact about this machine, and a .storyboard passed to
@@ -22109,6 +22146,10 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
    * headers and the wording of a failure; everything the retry logic below
    * needs (status, raw) is attached the same way for both. */
   function request(prov, mdl, body) {
+    if (prov.id === 'gemini') {
+      const bad = SB.keyProblem(SB.Store.getApiKey());
+      if (bad) return Promise.reject(new Error(bad));
+    }
     return fetch(prov.url(mdl), {
       method: 'POST',
       headers: prov.headers(),
@@ -22118,7 +22159,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
        * for a local server that is never the corporate proxy. */
       if (prov.id === 'ooba') throw SB.Providers.localError(e);
       const kind = SB.netKind(e);
-      if (kind) throw SB.netError(kind);
+      if (kind) throw SB.netError(kind, e);
       throw e;
     }).then(function (r) {
       return r.text().then(function (t) {

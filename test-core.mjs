@@ -3377,6 +3377,21 @@ console.log('\n— a dead local server is not the corporate proxy —');
     'and it names the flag that is usually missing');
 }
 
+console.log('\n— a code TypeError is not the corporate proxy —');
+{
+  eq(SB.netKind(new TypeError("Cannot read properties of undefined (reading 'parts')")), null,
+    'a reply of an unexpected shape reports itself, not the AI Studio dialog');
+  eq(SB.netKind(new TypeError("Failed to execute 'fetch' on 'Window': Failed to read the 'headers' " +
+    "property from 'RequestInit': String contains non ISO-8859-1 code point.")), null,
+    'nor does fetch refusing a bad key header');
+  eq(SB.netKind(new TypeError('NetworkError when attempting to fetch resource.')), 'blocked',
+    'Firefox\'s real network failure still is');
+  eq(SB.cleanKey(' AIzaAB​cd  '), 'AIzaABcd', 'paste debris is stripped from a key');
+  eq(SB.keyProblem('AIzaABcd-_9'), null, 'a clean key passes');
+  eq(/paste it/.test(SB.keyProblem('AIza’x') || ''), true, 'a curly quote in a key is named');
+  eq(SB.netError('blocked', new TypeError('Failed to fetch')).detail, 'Failed to fetch', 'the browser\'s words ride along');
+}
+
 console.log('\n— end to end against a stubbed local server —');
 {
   /* The real ask() path, with only the socket replaced: this is what a small

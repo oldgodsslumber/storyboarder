@@ -139,8 +139,13 @@ window.SB = window.SB || {};
     if (e.localApi) return null;
     if (e.blocked) return e.netKind || 'blocked';
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
-    /* fetch itself rejecting — CORS, a proxy, DNS. No response ever arrived. */
-    if (typeof TypeError !== 'undefined' && e instanceof TypeError) return 'blocked';
+    /* fetch itself rejecting — CORS, a proxy, DNS. No response ever arrived.
+     * Matched by message, NOT by `instanceof TypeError`: every caller hands
+     * this its whole pipeline's errors, and a TypeError is also what a reply
+     * of an unexpected shape throws ("Cannot read properties of undefined"),
+     * or fetch refusing a key with a hidden character in it ("Failed to
+     * execute 'fetch'… non ISO-8859-1 code point"). Reading those as the
+     * proxy sent people to AI Studio for a problem AI Studio cannot fix. */
     if (/failed to fetch|networkerror|load failed|network request failed/i.test(String(e.message || e))) {
       return 'blocked';
     }
@@ -159,11 +164,30 @@ window.SB = window.SB || {};
     return /^<|<html|<!doctype/i.test(t);
   };
 
-  SB.netError = function (kind) {
+  /* cause: the browser's own error, kept so the dialog can show what it said. */
+  SB.netError = function (kind, cause) {
     const err = new Error(kind === 'offline' ? OFFLINE_MSG : BLOCKED_MSG);
     err.blocked = true;
     err.netKind = kind === 'offline' ? 'offline' : 'blocked';
+    if (cause) err.detail = String((cause && cause.message) || cause);
     return err;
+  };
+
+  /* A Gemini key is printable ASCII (AIza… letters, digits, - and _). A key
+   * pasted out of Teams, Outlook or a PDF can carry a zero-width space or a
+   * curly character that trim() leaves alone; fetch then refuses the header
+   * with a TypeError before anything is sent. Say that, rather than guess. */
+  SB.cleanKey = function (k) {
+    return String(k || '').replace(/[\s ​-‍⁠﻿]/g, '');
+  };
+  SB.keyProblem = function (k) {
+    if (!k) return null;
+    if (/[^\x21-\x7E]/.test(k)) {
+      return 'Your Gemini API key contains a character that cannot be sent (often from pasting ' +
+        'it out of an email, chat or PDF). Open Settings → API, delete the key, and paste it ' +
+        'again straight from aistudio.google.com.';
+    }
+    return null;
   };
 
   /* Show the way out and offer to run the failed thing again. Returns false for
@@ -197,6 +221,12 @@ window.SB = window.SB || {};
       body.appendChild(SB.el('p', 'pp-note',
         'It opens in a new tab. Accept there, come back, and try again — it only has to be ' +
         'done once in this browser.'));
+      body.appendChild(SB.el('p', 'pp-note',
+        'Already accepted and still seeing this? Then the network is blocking the API itself ' +
+        '(generativelanguage.googleapis.com), which AI Studio’s own page does not use — ' +
+        'try off the VPN, or ask IT to allow that address.'));
+      const said = err.detail || (!err.blocked && err.message);
+      if (said) body.appendChild(SB.el('p', 'pp-note dim', 'Browser said: ' + said));
 
       const help = SB.el('p', 'pp-note');
       help.appendChild(document.createTextNode('No key yet? '));

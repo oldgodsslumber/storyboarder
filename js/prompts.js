@@ -322,6 +322,10 @@
    * headers and the wording of a failure; everything the retry logic below
    * needs (status, raw) is attached the same way for both. */
   function request(prov, mdl, body) {
+    if (prov.id === 'gemini') {
+      const bad = SB.keyProblem(SB.Store.getApiKey());
+      if (bad) return Promise.reject(new Error(bad));
+    }
     return fetch(prov.url(mdl), {
       method: 'POST',
       headers: prov.headers(),
@@ -331,7 +335,7 @@
        * for a local server that is never the corporate proxy. */
       if (prov.id === 'ooba') throw SB.Providers.localError(e);
       const kind = SB.netKind(e);
-      if (kind) throw SB.netError(kind);
+      if (kind) throw SB.netError(kind, e);
       throw e;
     }).then(function (r) {
       return r.text().then(function (t) {
