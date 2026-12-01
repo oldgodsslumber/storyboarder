@@ -1493,11 +1493,9 @@
     /* what this card will actually feed, in order */
     c.appendChild(feedRow(sh));
 
-    /* The still and the clip want different words, and most cards never need
-     * to say so — so the two boxes are chips until somebody opens one, and a
-     * card that does not use them never grows. One that does is open on sight:
-     * text nobody can see is worse than a taller card. */
-    c.appendChild(laneBoxes(sh, si, sj));
+    /* The first-frame and motion lanes are never on the card, filled or not
+     * (user's call, 2026-12-01: they crowd the board). They live only in the
+     * Create panel's columns, which is where prompts are written. */
 
     /* --- the project's own extra fields --- */
     SB.Fields.enabled(P()).forEach(function (f) {
@@ -1565,58 +1563,6 @@
    * written in, an @ in here is a picture that lane hands over and the other
    * never sees. That is the whole mechanism; there is no second list.
    */
-  const LANES = [
-    { role: 'image', key: 'imageDescription', label: 'first frame',
-      hint: 'What the still shows as the shot opens. Filled in, this is ALL the still prompt reads. @ anything it should see.' },
-    { role: 'video', key: 'videoDescription', label: 'motion',
-      /* NOT "@ anything the clip should be shown": a clip is shown the frame
-         and nothing else. An @ here names somebody so the writer uses their
-         name — it sends no picture, and following the old wording was how a
-         person put a face into the still by writing about the clip. */
-      hint: 'What moves, in what order, how it ends. @ someone to name them \u2014 ' +
-        'the clip is handed the frame, not their photo.' }
-  ];
-
-  /* A lane is on the card when it has words in it, and not otherwise.
-   *
-   * It used to be a pair of chips -- "first frame" and "motion" -- on every
-   * card, always, with an empty box waiting behind each. On a board where half
-   * the shots are filmed rather than generated that is two controls per card
-   * that most cards will never use, sitting where the eye lands first.
-   * Nothing is lost by taking them off: the same two lanes, under the same two
-   * labels, are columns in the Prompts panel (promptpanel.js: LANES), which is
-   * where the work of writing prompts actually happens. A lane with words in it
-   * still shows on its card, because text nobody can see is worse than a taller
-   * card. */
-  function laneOpen(sh, lane) {
-    return !!(sh[lane.key] || '').trim();
-  }
-
-  function laneBoxes(sh, si, sj) {
-    const wrap = SB.el('div', 'lanes');
-    LANES.forEach(function (lane) {
-      if (!laneOpen(sh, lane)) return;
-      const lbl = SB.el('div', 'box-label lane-label');
-      lbl.appendChild(SB.el('span', null, lane.label));
-      wrap.appendChild(lbl);
-      const box = SB.el('div', 'desc-box lane-box lane-' + lane.role);
-      box.dataset.shot = sh.id;
-      box.dataset.lane = lane.role;
-      SB.RefBox.attach(box, {
-        get: function () { return sh[lane.key] || ''; },
-        set: function (t) {
-          sh[lane.key] = t;
-          SB.app.changed(false);
-          refreshFeed(sh.id);
-        },
-        placeholder: lane.hint,
-        ctx: { shot: sh, code: SB.Model.code(si, sj) }
-      });
-      wrap.appendChild(box);
-    });
-    return wrap;
-  }
-
   /* ---- what is WRONG with this card ----
    *
    * This was the feed strip: what the card hands over, numbered, with

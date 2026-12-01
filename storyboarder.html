@@ -339,11 +339,6 @@ body.marquee-on{user-select:none;cursor:crosshair}
    where the eye lands first. The lanes are columns in the Prompts panel, which
    is where prompts get written. A card with nothing in either lane is now
    exactly as tall as its description. */
-.lanes{display:flex;flex-direction:column;gap:2px;margin-top:2px}
-.lane-label{opacity:.85}
-.lane-box{min-height:46px;font-size:12px;background:var(--bg3)}
-.lane-box.lane-image{box-shadow:inset 2px 0 0 var(--accent)}
-.lane-box.lane-video{box-shadow:inset 2px 0 0 var(--accent2)}
 .desc-box.field-box{min-height:42px;font-size:12px}
 .script-box:focus,.desc-box:focus{outline:none;border-color:var(--accent)}
 
@@ -1607,7 +1602,7 @@ body.stock-dragging .frame{outline:1px dashed color-mix(in srgb, var(--accent) 5
 </style>
 </head>
 <body>
-<script>window.SB_BUILD = "2026-12-01 23:07 · fdbf029+";</script>
+<script>window.SB_BUILD = "2026-12-01 23:19 · 36f8511+";</script>
 
 <div id="app">
 
@@ -20447,11 +20442,9 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     /* what this card will actually feed, in order */
     c.appendChild(feedRow(sh));
 
-    /* The still and the clip want different words, and most cards never need
-     * to say so — so the two boxes are chips until somebody opens one, and a
-     * card that does not use them never grows. One that does is open on sight:
-     * text nobody can see is worse than a taller card. */
-    c.appendChild(laneBoxes(sh, si, sj));
+    /* The first-frame and motion lanes are never on the card, filled or not
+     * (user's call, 2026-12-01: they crowd the board). They live only in the
+     * Create panel's columns, which is where prompts are written. */
 
     /* --- the project's own extra fields --- */
     SB.Fields.enabled(P()).forEach(function (f) {
@@ -20519,58 +20512,6 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
    * written in, an @ in here is a picture that lane hands over and the other
    * never sees. That is the whole mechanism; there is no second list.
    */
-  const LANES = [
-    { role: 'image', key: 'imageDescription', label: 'first frame',
-      hint: 'What the still shows as the shot opens. Filled in, this is ALL the still prompt reads. @ anything it should see.' },
-    { role: 'video', key: 'videoDescription', label: 'motion',
-      /* NOT "@ anything the clip should be shown": a clip is shown the frame
-         and nothing else. An @ here names somebody so the writer uses their
-         name — it sends no picture, and following the old wording was how a
-         person put a face into the still by writing about the clip. */
-      hint: 'What moves, in what order, how it ends. @ someone to name them \u2014 ' +
-        'the clip is handed the frame, not their photo.' }
-  ];
-
-  /* A lane is on the card when it has words in it, and not otherwise.
-   *
-   * It used to be a pair of chips -- "first frame" and "motion" -- on every
-   * card, always, with an empty box waiting behind each. On a board where half
-   * the shots are filmed rather than generated that is two controls per card
-   * that most cards will never use, sitting where the eye lands first.
-   * Nothing is lost by taking them off: the same two lanes, under the same two
-   * labels, are columns in the Prompts panel (promptpanel.js: LANES), which is
-   * where the work of writing prompts actually happens. A lane with words in it
-   * still shows on its card, because text nobody can see is worse than a taller
-   * card. */
-  function laneOpen(sh, lane) {
-    return !!(sh[lane.key] || '').trim();
-  }
-
-  function laneBoxes(sh, si, sj) {
-    const wrap = SB.el('div', 'lanes');
-    LANES.forEach(function (lane) {
-      if (!laneOpen(sh, lane)) return;
-      const lbl = SB.el('div', 'box-label lane-label');
-      lbl.appendChild(SB.el('span', null, lane.label));
-      wrap.appendChild(lbl);
-      const box = SB.el('div', 'desc-box lane-box lane-' + lane.role);
-      box.dataset.shot = sh.id;
-      box.dataset.lane = lane.role;
-      SB.RefBox.attach(box, {
-        get: function () { return sh[lane.key] || ''; },
-        set: function (t) {
-          sh[lane.key] = t;
-          SB.app.changed(false);
-          refreshFeed(sh.id);
-        },
-        placeholder: lane.hint,
-        ctx: { shot: sh, code: SB.Model.code(si, sj) }
-      });
-      wrap.appendChild(box);
-    });
-    return wrap;
-  }
-
   /* ---- what is WRONG with this card ----
    *
    * This was the feed strip: what the card hands over, numbered, with

@@ -2073,23 +2073,17 @@
           card().querySelectorAll('.lane-chip').length === 0,
           card().querySelectorAll('.lane-box,.lane-chip').length + ' left on it');
 
-        /* text nobody can see is worse than a taller card */
+        /* Not even with words in them: the lanes crowd the board, and they
+           live in the Create panel's columns only (2026-12-01). */
         sh.videoDescription = 'She lets go of the cup.';
+        sh.imageDescription = 'She holds the cup.';
         SB.app.changed(true);
         await nap(60);
-        t('a lane with words in it is on the card',
-          card().querySelectorAll('.lane-box.lane-video').length === 1, '');
-        t('and says which lane it is',
-          /motion/.test((card().querySelector('.lane-label') || {}).textContent || ''),
-          (card().querySelector('.lane-label') || {}).textContent);
-        t('while the empty one is still nowhere on it',
-          card().querySelectorAll('.lane-box.lane-image').length === 0, '');
-
-        sh.videoDescription = '';
-        SB.app.changed(true);
-        await nap(60);
-        t('emptying it takes it off the card again',
-          card().querySelectorAll('.lane-box').length === 0, '');
+        t('a lane with words in it is still not on the card',
+          card().querySelectorAll('.lane-box,.lane-label,.lanes').length === 0,
+          card().querySelectorAll('.lane-box,.lane-label,.lanes').length + ' on it');
+        t('nor is its text', !/lets go of the cup|holds the cup/.test(card().textContent), '');
+        sh.imageDescription = '';
         /* left filled for the table assertions below, which want exactly one
            lane using the shared description */
         sh.videoDescription = 'She lets go of the cup.';
@@ -2175,25 +2169,8 @@
         SB.PromptPanel.close();
         await nap(40);
 
-        /* On the card, a lane that has words is a box you can type in. The
-           chips that used to open an EMPTY one are gone, and with them the
-           only way to start a lane from the card -- that now begins in the
-           Prompts panel, beside the rest of the prompt. */
-        const card = function () {
-          return document.querySelector('.card[data-shot="' + sh.id + '"]');
-        };
-        sh.videoDescription = 'She lets go.';
-        SB.app.changed(true);
-        await nap(60);
-        const vbox = card().querySelector('.lane-box.lane-video');
-        t('a lane with words is a box on the card', !!vbox, '');
-        type(vbox, 'She lets go of the cup.');
-        await nap(40);
-        t('and what is typed into it is kept',
-          sh.videoDescription === 'She lets go of the cup.', sh.videoDescription);
-        t('without the card rebuilding under the caret',
-          card().querySelector('.lane-box.lane-video') === vbox, '');
-
+        /* The lanes are written in the Create panel only; the card never
+           carries them (2026-12-01). */
         sh.description = wasDesc;
         sh.imageDescription = '';
         sh.videoDescription = '';

@@ -333,11 +333,6 @@ body.marquee-on{user-select:none;cursor:crosshair}
    where the eye lands first. The lanes are columns in the Prompts panel, which
    is where prompts get written. A card with nothing in either lane is now
    exactly as tall as its description. */
-.lanes{display:flex;flex-direction:column;gap:2px;margin-top:2px}
-.lane-label{opacity:.85}
-.lane-box{min-height:46px;font-size:12px;background:var(--bg3)}
-.lane-box.lane-image{box-shadow:inset 2px 0 0 var(--accent)}
-.lane-box.lane-video{box-shadow:inset 2px 0 0 var(--accent2)}
 .desc-box.field-box{min-height:42px;font-size:12px}
 .script-box:focus,.desc-box:focus{outline:none;border-color:var(--accent)}
 
