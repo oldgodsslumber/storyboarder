@@ -1008,6 +1008,70 @@
         rollBox.value = per2.description;
       }
 
+      // build a workplace: dice, one building shared by every room
+      {
+        var wpBtn = document.querySelector('.lib-head .add-workplace');
+        t('a workplace can be built from the library header', !!wpBtn, '');
+        var personasBefore = P().personas.length;
+        var rawWas = SB.Prompts.raw, wpWrote = 0;
+        SB.Prompts.raw = function () { wpWrote++; return rawWas.apply(this, arguments); };
+        wpBtn.click();
+        var wpPop = document.querySelector('.workplace-pop');
+        t('it opens a popover of rolls', !!wpPop, '');
+        t('a re-roll die for the company and each building trait',
+          wpPop.querySelectorAll('.wp-reroll').length === 1 + SB.Workplace.SITE_TRAITS.length,
+          wpPop.querySelectorAll('.wp-reroll').length);
+        var wpShared = wpPop.querySelector('textarea');
+        t('the building text is shown before anything is made',
+          /^Part of the .+ offices, in /.test(wpShared.value), wpShared.value.slice(0, 60));
+        t('nothing is made by opening it', P().personas.length === personasBefore, P().personas.length);
+        wpPop.querySelector('.wp-rooms').value = '2';
+        wpShared.value = wpShared.value + ' Lift lobby with brass doors.';
+        wpShared.dispatchEvent(new Event('input'));
+        wpPop.querySelector('.wp-build').click();
+        var wpMade = P().personas.slice(personasBefore);
+        t('Build makes a reception, two conference rooms, an office and an open floor',
+          wpMade.length === 5 && !!wpMade[0].site && wpMade.slice(1).every(function (x) { return x.siteId === wpMade[0].id; }),
+          wpMade.length);
+        t('the building as edited in the popover is what is stored',
+          /brass doors/.test(wpMade[0].site.shared), wpMade[0].site.shared.slice(-40));
+        t('the popover closes', !document.querySelector('.workplace-pop'), '');
+        t('and no writer was asked', wpWrote === 0, wpWrote);
+        SB.Prompts.raw = rawWas;
+
+        var homeCard = document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"]');
+        t('the reception card edits the building', !!homeCard && !!homeCard.querySelector('.site-shared'), '');
+        var roomCard = document.querySelector('.lib-refs .persona[data-id="' + wpMade[1].id + '"]');
+        t('a room card shows the building it shares, read-only',
+          !!roomCard && /brass doors/.test(roomCard.querySelector('.site-inherit').textContent) &&
+          !roomCard.querySelector('.site-shared'), '');
+        var order = Array.prototype.map.call(document.querySelectorAll('.lib-refs .persona.kind-place'),
+          function (el) { return el.dataset.id; });
+        var at = order.indexOf(wpMade[0].id);
+        t('the rooms sit right after their reception',
+          at >= 0 && wpMade.every(function (x, i) { return order[at + i] === x.id; }), order.join(','));
+
+        var stampWas = wpMade[1].updatedAt;
+        var homeBox = homeCard.querySelector('.site-shared');
+        homeBox.value = homeBox.value.replace('brass doors', 'steel doors');
+        homeBox.dispatchEvent(new Event('input'));
+        t('editing the building reaches every room',
+          /steel doors/.test(SB.Personas.describe(P(), wpMade[3])), '');
+        t('and marks the rooms as edited, so their prompts show as out of date',
+          wpMade[1].updatedAt >= stampWas && wpMade[1].updatedAt > 0, wpMade[1].updatedAt);
+
+        roomCard.querySelector('.site-inherit .mini.link').click();
+        t('"edit the building" takes you to the reception’s building box',
+          document.activeElement === document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"] .site-shared'),
+          document.activeElement && document.activeElement.className);
+        document.activeElement.blur();
+
+        t('Build shows the Locations tab', document.querySelector('.lib-tabs button.on').dataset.kind === 'place', '');
+        P().personas = P().personas.slice(0, personasBefore);
+        document.querySelector('.lib-tabs button[data-kind="all"]').click();
+        SB.app.changed(true);
+      }
+
       // scenes live on the board now — the library holds subjects only
       t('the library carries no scene organizer',
         !document.querySelector('.lib-scenes'), '');

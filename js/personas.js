@@ -258,7 +258,49 @@
     return per;
   }
 
+  /* ---- workplaces (workplace.js builds them) ----
+   *
+   * A reception carries `site` — the building's shared description. A room
+   * carries `siteId`. Every description read for a prompt, an export or the
+   * writer goes through describe(), which sews the two together, so the
+   * building is written once and every room follows an edit to it. A subject
+   * with neither reads exactly as it always has.
+   */
+  function siteOf(p, per) {
+    if (!per) return null;
+    if (per.site) return per;
+    if (!per.siteId || !p) return null;
+    const s = find(p, per.siteId);
+    return s && s.site ? s : null;
+  }
+  function roomsOf(p, site) {
+    return site ? all(p).filter(function (x) { return x.siteId === site.id; }) : [];
+  }
+  function describe(p, per) {
+    const own = String((per && per.description) || '').trim();
+    const s = siteOf(p, per);
+    const shared = s ? String(s.site.shared || '').trim() : '';
+    if (!shared) return own;
+    const parts = [own, shared];
+    if (s !== per) {
+      parts.push('Same building as ' + (s.name || 'the reception') + ': the same floor, ceiling, light ' +
+        'fittings, colours and window view.');
+    }
+    return parts.filter(Boolean).join(' ');
+  }
+
   function remove(p, id) {
+    /* Deleting a reception must not take the building out of its rooms: the
+       shared text is written into each room before the link goes. */
+    const gone = find(p, id);
+    if (gone && gone.site) {
+      const shared = String(gone.site.shared || '').trim();
+      roomsOf(p, gone).forEach(function (room) {
+        room.description = [String(room.description || '').trim(), shared].filter(Boolean).join(' ');
+        delete room.siteId;
+        touch(room);
+      });
+    }
     p.personas = all(p).filter(function (x) { return x.id !== id; });
     SB.Model.eachShot(p, function (sh) {
       sh.personaIds = (sh.personaIds || []).filter(function (x) { return x !== id; });
@@ -479,7 +521,7 @@
       lines.push('NOT IN THE SUPPLIED FRAME — these arrive during the shot, so the words are the ' +
         'only record of what they look like:');
       late.forEach(function (per) {
-        const d = (per.description || '').replace(/\s+/g, ' ').trim();
+        const d = describe(p, per).replace(/\s+/g, ' ').trim();
         lines.push('  ' + (per.name || 'unnamed') + ': ' + (d || '(no description yet)'));
       });
       lines.push('How and when each one enters is in the shot description. Follow it exactly — ' +
@@ -563,7 +605,7 @@
       mine.forEach(function (per, i) {
         const bits = [];
         bits.push(per.name || 'unnamed');   // its image number is in the mapping below
-        const d = (per.description || '').replace(/\s+/g, ' ').trim();
+        const d = describe(p, per).replace(/\s+/g, ' ').trim();
         bits.push(d || '(no description yet)');
         /* Marked rather than dropped: the image numbering has to mean the same
            thing in both prompts, because it is the order the person feeding the
@@ -1215,6 +1257,7 @@
     enters: enters, setEnters: setEnters, toggleEnters: toggleEnters,
     presentAtOpen: presentAtOpen, arriving: arriving, ARRIVAL_RE: ARRIVAL_RE,
     readsAsArrival: readsAsArrival,
+    siteOf: siteOf, roomsOf: roomsOf, describe: describe,
     touch: touch, editedAt: editedAt, staleFor: staleFor
   };
 

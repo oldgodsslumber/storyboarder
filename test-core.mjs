@@ -31,7 +31,7 @@ sandbox.window = sandbox;
 vm.createContext(sandbox);
 
 for (const f of ['js/util.js', 'js/focus.js', 'js/doc.js', 'js/blobs.js', 'js/geminimodels.js', 'js/providers.js',
-  'js/brand.js', 'js/renders.js', 'js/imaginemodels.js', 'js/refs.js', 'js/rollnames.js', 'js/personas.js', 'js/fields.js', 'js/model.js', 'js/store.js', 'js/pdf.js',
+  'js/brand.js', 'js/renders.js', 'js/imaginemodels.js', 'js/refs.js', 'js/rollnames.js', 'js/personas.js', 'js/workplace.js', 'js/fields.js', 'js/model.js', 'js/store.js', 'js/pdf.js',
   'js/coverage.js', 'js/h3.js']) {
   vm.runInContext(readFileSync(join(root, f), 'utf8'), sandbox, { filename: f });
 }
@@ -4232,6 +4232,94 @@ console.log('\n— roll a person: dice, weighted to the everyday —');
     'about half are American, plus the US face of the d20 (' + (c.american / n).toFixed(2) + ')');
   eq(SB.RollNames.every(function (t) { return seen[t.people] || t.country === 'United States'; }), true,
     'every country on the d20 comes up');
+}
+
+console.log('\n— build a workplace: one building, many rooms —');
+{
+  const W = SB.Workplace;
+  W.SITE_TRAITS.forEach(function (k) {
+    eq(W.TABLES[k].length, 6, k + ' has a face for every side of the d6');
+  });
+  ['reception', 'conference', 'walls', 'office', 'open', 'rooms'].forEach(function (k) {
+    eq(W.TABLES[k].length, 6, k + ' has a face for every side of the d6');
+  });
+  eq([W.WORD1.length, W.WORD2.length], [40, 40], 'company names from the doc\'s 40 × 40 megacorp words');
+
+  const seq = function (vals) { let i = 0; return function () { return vals[i++ % vals.length]; }; };
+  /* building 3 (mid-rise), fitout 2, style 2, accent 1, floor 1, ceiling 1, rooms d6 4 → 2, then the name */
+  const site = W.rollSite(seq([0.4, 0.2, 0.2, 0, 0, 0, 0.5, 0.475, 0.575]));
+  eq(site.company, 'Vantage Analytics', 'the company is word 1 + word 2');
+  eq(site.dice, { building: 3, fitout: 2, style: 2, accent: 1, floor: 1, ceiling: 1, rooms: 4 }, 'a d6 per trait');
+  const shared = W.sharedText(site);
+  eq(shared, 'Part of the Vantage Analytics offices, in a mid-rise office building in the city. ' +
+    'Well kept and current, with mid-range office furniture. Modern and neutral: white walls, light oak, ' +
+    'grey upholstery. Accent colour navy blue, on chairs, a feature wall and the signage. Floor of ' +
+    'mid-grey carpet tile; a white drop ceiling with square LED panels. Windows: tall windows in regular ' +
+    'rows looking out on the office buildings across the street.', 'the building is written once, as prose');
+  eq(/skyline/.test(W.sharedText({ company: 'X Y', dice: Object.assign({}, site.dice, { building: 5 }) })), true,
+    'the building decides the view — a tower looks out on the skyline');
+  W.reroll(site, 'accent', seq([0.99]));
+  eq(site.dice.accent, 6, 'one trait re-rolls alone');
+  eq(site.dice.floor, 1, 'and leaves the others where they were');
+
+  const plan = W.plan(site, {});
+  eq(plan.map(function (c) { return c.name; }), ['Vantage reception', 'Vantage conference room A',
+    'Vantage conference room B', 'Vantage private office', 'Vantage open office'],
+    'the rolled room count, a private office and an open-plan floor, named after the company');
+  eq(W.plan(site, { conference: 1, office: false, open: false }).map(function (c) { return c.role; }),
+    ['reception', 'conference'], 'the choices made before Build are honoured');
+
+  const p = SB.Model.newProject();
+  const lone = SB.Personas.add(p, { kind: 'place', name: 'Car park', description: 'Wet tarmac at night.' });
+  const before = SB.Personas.all(p).map(function (x) { return SB.Personas.describe(p, x); });
+  const made = W.build(p, site, { conference: 1 });
+  const rec = made[0], conf = made[1], open = made[3];
+  eq(made.length, 4, 'Build makes every card in the plan');
+  eq(made.every(function (x) { return x.kind === 'place'; }), true, 'all of them ordinary locations');
+  eq(!!rec.site && !rec.siteId, true, 'the reception holds the building');
+  eq(made.slice(1).every(function (x) { return x.siteId === rec.id && !x.site; }), true,
+    'every room points at the reception and holds only its own text');
+  eq(rec.site.shared, W.sharedText(site), 'the stored building is the text as shown');
+  eq(SB.Personas.describe(p, lone), 'Wet tarmac at night.', 'a location outside any workplace reads as it always did');
+  eq(before, ['Wet tarmac at night.'], '(and read the same before the build)');
+
+  const dc = SB.Personas.describe(p, conf);
+  eq(dc.indexOf(conf.description), 0, 'a room reads its own description first');
+  eq(dc.indexOf(rec.site.shared) > 0, true, 'then the building');
+  eq(/Same building as Vantage reception/.test(dc), true, 'and says which building it shares');
+  eq(/Same building/.test(SB.Personas.describe(p, rec)), false, 'the reception does not point at itself');
+
+  /* every reader that quotes a description for a machine */
+  const sh = p.scenes[0].shots[0];
+  sh.description = 'Two people argue across the table.';
+  SB.Personas.toggleOnShot(p, sh, conf.id);
+  const blk = SB.Personas.block(p, sh, null, 'image');
+  eq(blk.indexOf('mid-grey carpet tile') > 0, true, 'the image cast block carries the building');
+  eq(blk.indexOf(conf.description.slice(0, 30)) > 0, true, 'and the room');
+  const h3 = SB.H3.subjects(p, sh).filter(function (x) { return x.subject && x.subject.id === conf.id; })[0];
+  eq(!!h3 && h3.description.indexOf('mid-grey carpet tile') > 0, true, 'and the H3 subject list');
+
+  rec.site.shared = rec.site.shared.replace('mid-grey carpet tile', 'red terrazzo');
+  eq(SB.Personas.block(p, sh, null, 'image').indexOf('red terrazzo') > 0, true,
+    'editing the building once changes the next prompt for every room');
+  eq(SB.Personas.describe(p, open).indexOf('red terrazzo') > 0, true, '(a room not on any card too)');
+
+  const json = JSON.parse(JSON.stringify(p));
+  SB.Model.migrate(json);
+  const conf2 = SB.Personas.find(json, conf.id);
+  eq(!!SB.Personas.find(json, rec.id).site && conf2.siteId === rec.id, true, 'the link survives a save and reopen');
+  eq(SB.Personas.describe(json, conf2), SB.Personas.describe(p, conf), 'and reads the same after it');
+
+  SB.Personas.remove(p, rec.id);
+  eq(SB.Personas.find(p, conf.id).siteId, undefined, 'deleting the reception unlinks its rooms');
+  eq(/red terrazzo/.test(SB.Personas.find(p, conf.id).description), true,
+    'but writes the building into each one first, so nothing is lost');
+  eq(SB.Personas.describe(p, conf).indexOf('Same building'), -1, 'and stops pointing at a card that is gone');
+
+  const q = SB.Model.newProject();
+  const o = SB.Personas.add(q, { kind: 'place', name: 'Lobby', description: 'Marble.' });
+  o.siteId = 'per_missing';
+  eq(SB.Personas.describe(q, o), 'Marble.', 'a room whose reception is missing reads as its own text');
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed\n');

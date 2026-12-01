@@ -311,7 +311,7 @@
     } catch (e) { people = []; }
     if (!people.length && SB.Personas.forShot) people = SB.Personas.forShot(p, shot) || [];
     people.forEach(function (per) {
-      bits.push(per.name, per.description, per.imagePrompt);
+      bits.push(per.name, SB.Personas.describe(p, per), per.imagePrompt);
       (SB.Personas.imagesOf(per) || []).forEach(function (im) { bits.push(im.label); });
     });
     const text = bits.filter(function (x) { return typeof x === 'string' && x; }).join('. ');
@@ -422,7 +422,7 @@
     } catch (e) { people = []; }
     if (!people.length && SB.Personas.forShot) people = SB.Personas.forShot(p, shot) || [];
     people.forEach(function (per) {
-      bits.push(per.name, per.description, per.imagePrompt);
+      bits.push(per.name, SB.Personas.describe(p, per), per.imagePrompt);
       (SB.Personas.imagesOf(per) || []).forEach(function (im) { bits.push(im.label); });
     });
     if (shot.pose && shot.pose.text) bits.push(shot.pose.text);

@@ -730,6 +730,18 @@ button.linkish{
 }
 .persona.target{box-shadow:0 0 0 1px var(--accent) inset}
 .persona.kind-person{border-top-color:var(--accent)}
+/* a workplace (workplace.js): the reception, then rooms marked as belonging to it */
+.persona.site-home{border-left:3px solid var(--accent2)}
+.persona.in-site{border-left:3px dotted var(--accent2)}
+.site-inherit{
+  border:1px dashed var(--line2);border-radius:5px;padding:5px 6px;margin-bottom:6px;
+  font-size:11px;color:var(--fg-dim);display:flex;flex-direction:column;gap:3px;align-items:flex-start;
+}
+.site-inherit-text{max-height:6.5em;overflow:auto;white-space:pre-wrap}
+.workplace-pop{width:360px}
+.workplace-pop .wp-val{flex:1;font-size:11.5px}
+.workplace-pop .pp-row input[type=text]{flex:1}
+.workplace-pop .wp-tick{flex:0 0 auto;color:var(--fg);font-size:11px}
 .persona.kind-place{border-top-color:var(--scene)}
 .persona.kind-thing{border-top-color:var(--accent2)}
 .persona-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}

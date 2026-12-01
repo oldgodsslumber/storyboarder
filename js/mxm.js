@@ -98,7 +98,7 @@
         out.push({
           id: e.id, name: e.label || 'unnamed', subject: e.subject,
           kind: SB.Personas.kindOf(e.subject).id,
-          description: tidy(e.subject && e.subject.description),
+          description: tidy(e.subject && SB.Personas.describe(p, e.subject)),
           img: e.images[0] || null, render: (e.renders || [])[0] || null,
           arrives: !!arrives, inFrame: fr ? fr.inFrame(e.id) : !arrives
         });

@@ -61,7 +61,7 @@
     if (bare.length) {
       lines.push('NO PICTURE, DESCRIBE IN WORDS:');
       bare.forEach(function (x) {
-        const d = (x.description || '').replace(/\s+/g, ' ').trim();
+        const d = SB.Personas.describe(p, x).replace(/\s+/g, ' ').trim();
         lines.push('  ' + (x.name || 'unnamed') + ': ' + (d || '(no description yet)') +
           (fr.arrives(x.id) ? ' [ARRIVES DURING THE SHOT]' : ''));
       });

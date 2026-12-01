@@ -316,7 +316,7 @@
     if (cast.length) {
       lines.push('', 'IN THIS SCENE — named by it, use by exact name:');
       cast.forEach(function (per) {
-        lines.push('- ' + (per.name || 'unnamed') + ': ' + (per.description || '').trim());
+        lines.push('- ' + (per.name || 'unnamed') + ': ' + SB.Personas.describe(p, per));
       });
     }
     /* Names only, no descriptions: nothing here is on offer, and a
@@ -332,7 +332,7 @@
         'set there or uses it:');
       things.forEach(function (per) {
         lines.push('- ' + (per.name || 'unnamed') + ': ' +
-          (per.description || '').replace(/\s+/g, ' ').trim().slice(0, 300));
+          SB.Personas.describe(p, per).replace(/\s+/g, ' ').trim().slice(0, 300));
       });
     }
     if (already.length) {
@@ -793,7 +793,7 @@
       cast.length ? 'THE CAST ON THIS CARD (do not restate any of this in the description):\n' +
         cast.map(function (per) {
           return '- ' + (per.name || 'unnamed') + ': ' +
-            (per.description || '').replace(/\s+/g, ' ').trim();
+            SB.Personas.describe(p, per).replace(/\s+/g, ' ').trim();
         }).join('\n') + '\n' : '',
       'DESCRIPTION:\n' + SB.Refs.plain(p, src).trim()
     ].filter(Boolean).join('\n');

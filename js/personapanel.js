@@ -164,6 +164,15 @@
         targetId = per.id;
       };
       h.appendChild(b);
+      /* a whole office in one go, right after "+ Location" */
+      if (k.id === 'place' && SB.Workplace) {
+        const w = SB.el('button', 'tb', '+ Workplace ▾');
+        w.className = 'tb add-workplace';
+        w.title = 'Roll a whole office: a reception, conference rooms, a private office and an open-plan ' +
+          'floor that all share one building';
+        w.onclick = function (ev) { ev.stopPropagation(); workplacePop(w); };
+        h.appendChild(w);
+      }
     });
 
     /* Demoted on purpose: generating a cast is what you do once, and it had no
@@ -264,6 +273,135 @@
     }, 0);
   }
 
+  /* ----------------------------------------------------- workplace popover */
+
+  /* Dice, no writer call (workplace.js). Every trait shows what it rolled and
+     can be re-rolled alone; the building text below is what Build stores, and
+     it can be edited before Build like anything else here. */
+  function workplacePop(anchor) {
+    const old = document.querySelector('.lib-pop');
+    if (old) old.remove();
+    const W = SB.Workplace;
+    const site = W.rollSite();
+    const pop = SB.el('div', 'lib-pop workplace-pop');
+    pop.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+
+    const LABELS = { building: 'Building', fitout: 'Fit-out', style: 'Style', accent: 'Accent',
+      floor: 'Floor', ceiling: 'Ceiling' };
+    let edited = false;
+    const shared = document.createElement('textarea');
+    shared.className = 'persona-text';
+    shared.rows = 5;
+    shared.addEventListener('input', function () { edited = true; });
+    const values = {};
+    const paint = function () {
+      W.SITE_TRAITS.forEach(function (k) {
+        values[k].textContent = W.TABLES[k][site.dice[k] - 1].label + '  (' + site.dice[k] + ')';
+      });
+      company.value = site.company;
+      /* a re-roll rewrites the building; a hand edit is only kept until then */
+      shared.value = W.sharedText(site);
+      edited = false;
+    };
+
+    const cRow = SB.el('div', 'pp-row');
+    cRow.appendChild(SB.el('label', null, 'Company'));
+    const company = document.createElement('input');
+    company.type = 'text';
+    company.addEventListener('input', function () {
+      site.company = company.value.trim() || site.company;
+      if (!edited) shared.value = W.sharedText(site);
+    });
+    cRow.appendChild(company);
+    const cDie = SB.el('button', 'mini wp-reroll', '🎲');
+    cDie.title = 'Re-roll the company name';
+    cDie.onclick = function () { W.reroll(site, 'company'); paint(); };
+    cRow.appendChild(cDie);
+    pop.appendChild(cRow);
+
+    W.SITE_TRAITS.forEach(function (k) {
+      const row = SB.el('div', 'pp-row');
+      row.appendChild(SB.el('label', null, LABELS[k]));
+      values[k] = SB.el('span', 'wp-val');
+      row.appendChild(values[k]);
+      const die = SB.el('button', 'mini wp-reroll', '🎲');
+      die.dataset.trait = k;
+      die.title = 'Re-roll the ' + LABELS[k].toLowerCase();
+      die.onclick = function () { W.reroll(site, k); paint(); };
+      row.appendChild(die);
+      pop.appendChild(row);
+    });
+
+    const rRow = SB.el('div', 'pp-row');
+    rRow.appendChild(SB.el('label', null, 'Conference'));
+    const rooms = document.createElement('select');
+    rooms.className = 'wp-rooms';
+    [0, 1, 2, 3].forEach(function (n) {
+      const o = document.createElement('option');
+      o.value = n; o.textContent = n === 0 ? 'none' : n + (n === 1 ? ' room' : ' rooms');
+      if (n === W.TABLES.rooms[site.dice.rooms - 1]) o.selected = true;
+      rooms.appendChild(o);
+    });
+    rRow.appendChild(rooms);
+    pop.appendChild(rRow);
+
+    const tick = function (label, cls) {
+      const l = SB.el('label', 'wp-tick');
+      const c = document.createElement('input');
+      c.type = 'checkbox';
+      c.checked = true;
+      c.className = cls;
+      l.appendChild(c);
+      l.appendChild(document.createTextNode(' ' + label));
+      return { label: l, box: c };
+    };
+    const office = tick('a private office', 'wp-office');
+    const open = tick('an open-plan floor', 'wp-open');
+    const tRow = SB.el('div', 'pp-row');
+    tRow.appendChild(SB.el('label', null, 'Also'));
+    tRow.appendChild(office.label);
+    tRow.appendChild(open.label);
+    pop.appendChild(tRow);
+
+    pop.appendChild(SB.el('div', 'box-label', 'the building — every room shares this'));
+    pop.appendChild(shared);
+    paint();
+
+    const acts = SB.el('div', 'pp-actions');
+    const go = SB.el('button', 'tb on wp-build', 'Build');
+    go.onclick = function () {
+      const made = W.build(P(), site, {
+        conference: parseInt(rooms.value, 10) || 0,
+        office: office.box.checked,
+        open: open.box.checked,
+        shared: shared.value
+      });
+      pop.remove();
+      SB.app.changed(true);
+      filter = 'place'; query = ''; if (searchEl) searchEl.value = '';
+      render();
+      setStatus('built ' + site.company + ': ' + made.length + ' locations sharing one building. ' +
+        'Edit the building in the reception card and every room follows.');
+    };
+    acts.appendChild(go);
+    pop.appendChild(acts);
+    pop.appendChild(SB.el('div', 'pp-note',
+      'Rolled with dice, no AI. Each room is an ordinary location card with its own description; ' +
+      'the building above is added to every one of them whenever a prompt is written.'));
+
+    document.body.appendChild(pop);
+    const r = anchor.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+    pop.style.top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - pop.offsetHeight - 8)) + 'px';
+    setTimeout(function () {
+      document.addEventListener('mousedown', function away(ev) {
+        if (pop.contains(ev.target)) return;
+        pop.remove();
+        document.removeEventListener('mousedown', away);
+      });
+    }, 0);
+  }
+
   /* --------------------------------------------------------------- render */
 
   /* Rebuilt from nothing, like the board — so the caret goes back where it
@@ -328,7 +466,23 @@
 
   function matches(per) {
     if (!query) return true;
-    return ((per.name || '') + ' ' + (per.description || '')).toLowerCase().indexOf(query) >= 0;
+    return ((per.name || '') + ' ' + SB.Personas.describe(P(), per)).toLowerCase().indexOf(query) >= 0;
+  }
+
+  /* A workplace reads as one block: each reception, then its rooms, in the
+     order they were made. Rooms whose reception is filtered out stay where
+     they are. */
+  function grouped(p, list) {
+    const shown = {};
+    list.forEach(function (x) { shown[x.id] = 1; });
+    const out = [];
+    list.forEach(function (x) {
+      const s = SB.Personas.siteOf(p, x);
+      if (s && s !== x && shown[s.id]) return;      // placed after its reception
+      out.push(x);
+      if (s === x) list.forEach(function (r) { if (r.siteId === x.id) out.push(r); });
+    });
+    return out;
   }
 
   function renderRefs() {
@@ -359,7 +513,7 @@
     let shown = 0;
     SB.Personas.KINDS.forEach(function (kind) {
       if (filter !== 'all' && filter !== kind.id) return;
-      const mine = SB.Personas.ofKind(p, kind.id).filter(matches);
+      const mine = grouped(p, SB.Personas.ofKind(p, kind.id).filter(matches));
       const sec = SB.el('div', 'lib-section');
       const h = SB.el('div', 'lib-section-head');
       h.appendChild(SB.el('span', 't', kind.plural));
@@ -501,8 +655,48 @@
     body.appendChild(fields);
     wrap.appendChild(body);
 
+    /* ---- the building, for a workplace (workplace.js) ----
+       The reception holds it and edits it; each room shows it, greyed, as the
+       part of its description it does not own. Every prompt reads both. */
+    const site = SB.Personas.siteOf(p, per);
+    if (site && site === per) {
+      const rooms = SB.Personas.roomsOf(p, per);
+      fields.appendChild(SB.el('div', 'box-label', 'the building — shared by ' +
+        (rooms.length ? 'this and ' + rooms.length + (rooms.length === 1 ? ' room' : ' rooms') : 'every room')));
+      const sh = document.createElement('textarea');
+      sh.className = 'persona-text site-shared';
+      sh.rows = 4;
+      sh.value = per.site.shared || '';
+      sh.placeholder = 'What every room in this workplace shares: floor, ceiling, light, colours, windows.';
+      sh.addEventListener('input', function () {
+        per.site.shared = sh.value;
+        /* every room's prompt was written against the old building */
+        SB.Personas.touch(per);
+        SB.Personas.roomsOf(p, per).forEach(function (r) { SB.Personas.touch(r); });
+        SB.Store.touch();
+        SB.Board.refreshCastRows();
+        SB.Board.refreshPromptStale();
+      });
+      fields.appendChild(sh);
+    } else if (site) {
+      const inh = SB.el('div', 'site-inherit');
+      inh.appendChild(SB.el('div', 'site-inherit-text', site.site.shared || '(the building has no description yet)'));
+      const go = SB.el('button', 'mini link', 'edit the building in ' + (site.name || 'the reception'));
+      go.onclick = function () {
+        const el = root && root.querySelector('.persona[data-id="' + site.id + '"] .site-shared');
+        if (!el) return;
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        el.focus();
+      };
+      inh.appendChild(go);
+      fields.appendChild(SB.el('div', 'box-label', 'the building — from ' + (site.name || 'the reception')));
+      fields.appendChild(inh);
+    }
+    if (site) wrap.classList.add(site === per ? 'site-home' : 'in-site');
+
     /* ---- description ---- */
-    const descLabel = SB.el('div', 'box-label', kind.descLabel);
+    const descLabel = SB.el('div', 'box-label', site && site !== per ? 'this room — on top of the building'
+      : site ? 'the reception itself' : kind.descLabel);
     fields.appendChild(descLabel);
     const d = document.createElement('textarea');
     /* Dice, no writer call: instant, and it works while Copilot is a mailbox
@@ -576,7 +770,7 @@
     const write = SB.el('button', 'mini', 'write it for me');
     write.title = 'Ask the writer model for a reference-frame prompt from the description';
     write.onclick = function () {
-      if (!(per.description || '').trim()) { SB.toast('Write a description first', true); return; }
+      if (!SB.Personas.describe(P(), per)) { SB.toast('Write a description first', true); return; }
       write.disabled = true;
       const m = SB.Model.imageModel(P());
       const brand = SB.Brand.brandOf(P());
@@ -586,7 +780,7 @@
       SB.Prompts.raw(
         'Write one still-image prompt for ' + (m ? m.name : 'an image model') +
         ' that produces ' + kind.refBrief + '.\n\n' +
-        kind.label.toUpperCase() + ':\n' + per.description,
+        kind.label.toUpperCase() + ':\n' + SB.Personas.describe(P(), per),
         { type: 'OBJECT', properties: { imagePrompt: { type: 'STRING' } }, required: ['imagePrompt'] },
         sys
       ).then(function (out) {

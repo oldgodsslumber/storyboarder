@@ -123,7 +123,7 @@
         label: e.label,
         subject: e.subject,
         pictures: mine,
-        description: tidy(e.subject && e.subject.description),
+        description: tidy(e.subject && SB.Personas.describe(p, e.subject)),
         /* The first-frame lane decides, not the arrival tick — the same
          * answer personas.js gives its own cast block. Reading only the tick
          * meant the ordinary way of writing an entrance (name them in the

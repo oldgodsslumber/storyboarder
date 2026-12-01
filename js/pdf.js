@@ -234,7 +234,7 @@
           group: kind.plural,
           groupFirst: i === 0,
           role: (hero && hero.label) || '',
-          desc: (per.description || '').replace(/\s+/g, ' ').trim(),
+          desc: SB.Personas.describe(p, per).replace(/\s+/g, ' ').trim(),
           img: full || (hero ? SB.Blobs.src(p, hero) : ''),
           /* said on the page, because a page of references that quietly shows
              the board copy is the export bug this app has had twice */
