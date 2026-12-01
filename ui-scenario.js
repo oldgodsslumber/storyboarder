@@ -717,14 +717,14 @@
       t('dropdown lists current models',
         gmSel.options.length === SB.GeminiModels.LIST.length + 1, gmSel.options.length);
       t('default selected', gmSel.value === SB.GeminiModels.DEFAULT, gmSel.value);
-      gmSel.value = 'gemini-2.5-pro';
+      gmSel.value = 'gemini-3.6-flash';
       gmSel.dispatchEvent(new Event('change', { bubbles: true }));
-      t('picking a model sticks', P().settings.geminiModel === 'gemini-2.5-pro',
+      t('picking a model sticks', P().settings.geminiModel === 'gemini-3.6-flash',
         P().settings.geminiModel);
       const usage = document.querySelector('.lib-head .pp-usage');
       t('free-call counter shown', /request/.test(usage.textContent), usage.textContent);
-      SB.GeminiModels.setLimit('gemini-2.5-pro', 10);
-      SB.GeminiModels.bump('gemini-2.5-pro');
+      SB.GeminiModels.setLimit('gemini-3.6-flash', 10);
+      SB.GeminiModels.bump('gemini-3.6-flash');
       SB.PromptPanel.refreshUsage();
       t('counter tracks a limit', usage.textContent === '1 / 10 today · 9 left', usage.textContent);
       gmSel.value = SB.GeminiModels.DEFAULT;

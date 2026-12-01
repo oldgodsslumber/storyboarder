@@ -183,7 +183,9 @@ console.log('\n— gemini model list —');
   eq(G.normalize('gemini-flash-latest'), G.DEFAULT, 'a floating alias falls back too');
   eq(G.normalize('gemini-pro-latest'), G.DEFAULT, 'every -latest alias does');
   eq(G.isAlias('gemini-flash-latest'), true, 'and is recognised as an alias, not a retirement');
-  eq(G.normalize('gemini-2.5-pro'), 'gemini-2.5-pro', 'a live id is left alone');
+  eq(G.normalize('gemini-2.5-flash-lite'), 'gemini-2.5-flash-lite', 'a live id is left alone');
+  eq(G.normalize('gemini-2.5-pro'), G.DEFAULT, '2.5 Pro, re-routed from 2026-12-01, moves to the default');
+  eq(G.normalize('gemini-2.5-flash'), G.DEFAULT, 'and so does 2.5 Flash');
   eq(G.normalize('gemini-3.7-flash'), G.DEFAULT, 'a deprecated, re-routed id moves to the default');
   eq(G.normalize('gemini-3.5-flash'), G.DEFAULT, 'both of them');
   eq(G.normalize('gemini-3.5-flash-lite'), 'gemini-3.5-flash-lite', 'but its Flash-Lite sibling is live');
@@ -214,7 +216,7 @@ console.log('\n— free-call counting —');
   eq(G.usageText(id), '2 / 20 today · 18 left', 'count/limit text');
   G.markExhausted(id);
   eq(G.remaining(id), 0, 'a 429 burns the rest of the day');
-  eq(G.limit('gemini-2.5-flash'), 20, 'known free-tier default limit');
+  eq(G.limit('gemini-2.5-flash-lite'), 20, 'known free-tier default limit');
   eq(G.limit('gemini-3.8-flash'), 0, 'unknown limits stay unset rather than guessed');
 }
 
@@ -2438,7 +2440,7 @@ console.log('\n— boards saved by older builds still open —');
       shotTypes: ['Wide', 'Insert'],
       models: [{ id: 'm_old', name: 'Wan', kind: 'video', imageTemplate: 'IMG', videoTemplate: 'VID' }],
       activeModelId: 'm_old',
-      geminiModel: 'gemini-2.5-flash',
+      geminiModel: 'gemini-2.5-flash-lite',
       showImagePrompt: true, showVideoPrompt: true
     }
   };
@@ -2471,7 +2473,7 @@ console.log('\n— boards saved by older builds still open —');
   eq(p.settings.models[0].referenceTemplate.length > 0, true,
     'the old model gained reference-image wording');
   eq(p.settings.models[0].imageTemplate, 'IMG', 'its own templates are untouched');
-  eq(p.settings.geminiModel, 'gemini-2.5-flash', 'a writer model that still exists is left alone');
+  eq(p.settings.geminiModel, 'gemini-2.5-flash-lite', 'a writer model that still exists is left alone');
   eq(p.settings.shotTypes, ['Wide', 'Insert'], 'the shot-type list is untouched');
   eq(SB.Fields.all(p).length, 3, 'card fields are added, switched off');
   eq(SB.Fields.enabled(p).length, 0, 'so nothing changes on the cards');
