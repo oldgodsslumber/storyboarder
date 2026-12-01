@@ -517,10 +517,20 @@
         if ((per.description || '').trim() &&
           !confirm('Replace this description with a rolled one?')) return;
         const r = SB.Personas.rollPerson();
+        /* The name comes with the roll only while it is nobody's choice: still
+           the placeholder, empty, or itself rolled. A typed name is kept. */
+        const nm = (per.name || '').trim();
+        const renaming = r.name && (!nm || nm === 'New ' + kind.one || SB.Personas.looksRolled(per.description));
         d.value = r.text;
         d.dispatchEvent(new Event('input'));
-        SB.toast('Rolled ' + (r.sex === 'man' ? '♂' : '♀') + ' · age ' + r.dice.age +
-          ' · ethnicity ' + r.dice.ethnicity + ' · wealth ' + r.dice.wealth + ' · looks ' + r.dice.looks);
+        if (renaming) {
+          name.value = r.name;
+          name.dispatchEvent(new Event('input'));
+        }
+        SB.toast('Rolled ' + (renaming ? r.name + ' — ' : '') + (r.sex === 'man' ? '♂' : '♀') +
+          ' · age ' + r.dice.age + ' · origin ' + r.dice.origin +
+          (r.dice.american ? '→' + r.dice.american : '→d20 ' + r.dice.country) +
+          ' · wealth ' + r.dice.wealth + ' · looks ' + r.dice.looks);
       };
       acts.appendChild(roll);
       descLabel.appendChild(acts);

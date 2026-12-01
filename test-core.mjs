@@ -31,7 +31,7 @@ sandbox.window = sandbox;
 vm.createContext(sandbox);
 
 for (const f of ['js/util.js', 'js/focus.js', 'js/doc.js', 'js/blobs.js', 'js/geminimodels.js', 'js/providers.js',
-  'js/brand.js', 'js/renders.js', 'js/imaginemodels.js', 'js/refs.js', 'js/personas.js', 'js/fields.js', 'js/model.js', 'js/store.js', 'js/pdf.js',
+  'js/brand.js', 'js/renders.js', 'js/imaginemodels.js', 'js/refs.js', 'js/rollnames.js', 'js/personas.js', 'js/fields.js', 'js/model.js', 'js/store.js', 'js/pdf.js',
   'js/coverage.js', 'js/h3.js']) {
   vm.runInContext(readFileSync(join(root, f), 'utf8'), sandbox, { filename: f });
 }
@@ -4186,33 +4186,52 @@ console.log('\n— Microsoft 365 Copilot as the writer (storyboarder-mcp) —');
 console.log('\n— roll a person: dice, weighted to the everyday —');
 {
   const R = SB.Personas.ROLL;
-  ['sex', 'age', 'ethnicity', 'wealth', 'looks'].forEach(function (k) {
+  ['sex', 'age', 'origin', 'american', 'wealth', 'looks'].forEach(function (k) {
     eq(R[k].length, 6, k + ' has a face for every side of the d6');
   });
-  /* fixed dice: each value v makes d6 = floor(v*6)+1 */
-  const seq = function (vals) { let i = 0; return function () { return vals[i++ % vals.length]; }; };
-  let r = SB.Personas.rollPerson(seq([0.7, 0.3, 0.6, 0.4, 0.5, 0]));
-  eq(r.dice, { sex: 5, age: 2, ethnicity: 4, wealth: 3, looks: 4 }, 'one d6 per trait, in order');
-  eq(r.text, 'Woman, 27, Latina. Middle income: clean, ordinary everyday clothes, mid-range, nothing designer. ' +
-    'Ordinary, pleasant everyday looks.', 'the description reads as a person, not as dice');
-  r = SB.Personas.rollPerson(seq([0, 0.99, 0.99, 0.99, 0, 0.9999]));
-  eq([r.sex, r.age, r.ethnicity, r.wealth, r.looks], ['man', 65, 'asian', 'wealthy', 'plain'],
-    'the edge faces and the top of an age band are reachable');
-  eq(/not a model/.test(SB.Personas.rollPerson(seq([0, 0, 0, 0, 0.99, 0])).text), true,
-    'a 6 on looks is still a real person');
+  eq(SB.RollNames.length, 20, 'the name tables carry the doc\'s 20 countries');
+  eq(SB.RollNames.every(function (t) {
+    return t.female.length === 50 && t.male.length === 50 && t.surnames.length === 40 && !!t.people;
+  }), true, 'each with 50 + 50 first names, 40 surnames and a word for its people');
 
-  const n = 6000, c = { mid: 0, middle: 0, average: 0, man: 0 };
+  /* fixed dice: each value v makes dN = floor(v*N)+1 */
+  const seq = function (vals) { let i = 0; return function () { return vals[i++ % vals.length]; }; };
+  let r = SB.Personas.rollPerson(seq([0.7, 0.3, 0.1, 0.4, 0.5, 0, 0.55, 0, 0]));
+  eq(r.dice, { sex: 5, age: 2, origin: 1, wealth: 3, looks: 4, american: 4 }, 'one d6 per trait, in order');
+  eq(r.text, 'Woman, 27, Latina American. Middle income: clean, ordinary everyday clothes, mid-range, ' +
+    'nothing designer. Ordinary, pleasant everyday looks.', 'the description reads as a person, not as dice');
+  eq(r.name, 'Sofia Garcia', 'a Latina American is named from the Mexican tables');
+
+  r = SB.Personas.rollPerson(seq([0, 0.99, 0.99, 0.99, 0, 0.9999, 0.25, 0, 0]));
+  eq([r.sex, r.age, r.people, r.name, r.wealth, r.looks], ['man', 65, 'Nigerian', 'Emeka Adeyemi', 'wealthy', 'plain'],
+    '4–6 goes abroad on the d20, named from that country; edge faces and age-band tops are reachable');
+
+  r = SB.Personas.rollPerson(seq([0, 0, 0, 0, 0.99, 0, 0.99, 0, 0, 0]));
+  eq([r.people, r.name], ['Asian American', 'Liam Wang'], 'an Asian American: American first name, Asian surname');
+  eq(/not a model/.test(r.text), true, 'a 6 on looks is still a real person');
+
+  eq(SB.Personas.looksRolled(r.text), true, 'a rolled description is recognised as rolled');
+  eq(SB.Personas.looksRolled('Navy work shirt.'), false, 'a written one is not');
+
+  const n = 6000, c = { mid: 0, middle: 0, average: 0, man: 0, american: 0 }, seen = {};
   for (let i = 0; i < n; i++) {
     const x = SB.Personas.rollPerson();
     if (x.age >= 27 && x.age <= 33) c.mid++;
     if (x.wealth === 'middle') c.middle++;
     if (x.looks === 'average') c.average++;
     if (x.sex === 'man') c.man++;
+    if (/American$/.test(x.people)) c.american++;
+    seen[x.people] = 1;
+    if (!/^\S+( \S+)+$/.test(x.name)) { eq(x.name, 'a first and last name', 'every roll is named'); break; }
   }
   eq(c.mid / n > 0.6, true, 'most rolls are late 20s / early 30s (' + (c.mid / n).toFixed(2) + ')');
   eq(c.middle / n > 0.6, true, 'most rolls are middle income (' + (c.middle / n).toFixed(2) + ')');
   eq(c.average / n > 0.6, true, 'most rolls are ordinary looking (' + (c.average / n).toFixed(2) + ')');
   eq(Math.abs(c.man / n - 0.5) < 0.04, true, 'men and women come up evenly (' + (c.man / n).toFixed(2) + ')');
+  eq(c.american / n > 0.48 && c.american / n < 0.6, true,
+    'about half are American, plus the US face of the d20 (' + (c.american / n).toFixed(2) + ')');
+  eq(SB.RollNames.every(function (t) { return seen[t.people] || t.country === 'United States'; }), true,
+    'every country on the d20 comes up');
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed\n');

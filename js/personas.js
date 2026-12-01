@@ -1115,23 +1115,35 @@
    * ordinary looks. It is a starting line for the description; the writer only
    * ever sees it later, when "write it for me" turns it into a reference prompt.
    *
+   * Origin: 1–3 American (a second d6 for White / Latino / Black / Asian
+   * American), 4–6 a d20 on the Modern Roll Tables' country list — the same 20
+   * countries whose names live in rollnames.js. The name follows the origin.
+   *
    * Wealth and looks are written as what a camera can see (clothes, faces),
    * because an image model cannot draw "middle income". A 6 on looks is still a
    * real person — the reference brief asks for no model looks, and this must
-   * not argue with it. Ethnicity is weighted roughly to the US population.
+   * not argue with it.
    */
   const ROLL = {
     sex: ['man', 'man', 'man', 'woman', 'woman', 'woman'],
     age: [[18, 24], [27, 33], [27, 33], [27, 33], [27, 33], [40, 65]],
-    ethnicity: ['white', 'white', 'white', 'latino', 'black', 'asian'],
+    origin: ['american', 'american', 'american', 'abroad', 'abroad', 'abroad'],
+    american: ['white', 'white', 'white', 'latino', 'black', 'asian'],
     wealth: ['struggling', 'middle', 'middle', 'middle', 'middle', 'wealthy'],
     looks: ['plain', 'average', 'average', 'average', 'average', 'striking']
   };
+  /* where an American's name comes from: [first names, surnames] */
+  const AMERICAN_NAMES = {
+    white: ['United States', 'United States'],
+    latino: ['Mexico', 'Mexico'],
+    black: ['United States', 'United States'],
+    asian: ['United States', ['China', 'Philippines', 'India', 'South Korea', 'Japan']]
+  };
   const ROLL_WORDS = {
-    white: { man: 'White', woman: 'White' },
-    latino: { man: 'Latino', woman: 'Latina' },
-    black: { man: 'Black', woman: 'Black' },
-    asian: { man: 'Asian', woman: 'Asian' },
+    white: { man: 'White American', woman: 'White American' },
+    latino: { man: 'Latino American', woman: 'Latina American' },
+    black: { man: 'Black American', woman: 'Black American' },
+    asian: { man: 'Asian American', woman: 'Asian American' },
     struggling: 'Money is tight: worn, practical, slightly faded clothes that do not quite match.',
     middle: 'Middle income: clean, ordinary everyday clothes, mid-range, nothing designer.',
     wealthy: 'Well off: tailored, expensive-looking clothes in quality fabrics, well kept.',
@@ -1141,25 +1153,57 @@
   };
 
   /* rng is Math.random unless a test hands in its own. */
-  function d6(rng) {
-    return Math.min(6, 1 + Math.floor((rng || Math.random)() * 6));
+  function die(n, rng) {
+    return Math.min(n, 1 + Math.floor((rng || Math.random)() * n));
+  }
+  function d6(rng) { return die(6, rng); }
+  function pick(list, rng) { return list[die(list.length, rng) - 1]; }
+
+  function nameTable(country) {
+    return (SB.RollNames || []).filter(function (x) { return x.country === country; })[0] || null;
   }
 
   function rollPerson(rng) {
-    const dice = { sex: d6(rng), age: d6(rng), ethnicity: d6(rng), wealth: d6(rng), looks: d6(rng) };
+    const dice = { sex: d6(rng), age: d6(rng), origin: d6(rng), wealth: d6(rng), looks: d6(rng) };
     const sex = ROLL.sex[dice.sex - 1];
     const band = ROLL.age[dice.age - 1];
-    const age = band[0] + Math.min(band[1] - band[0], Math.floor((rng || Math.random)() * (band[1] - band[0] + 1)));
-    const eth = ROLL.ethnicity[dice.ethnicity - 1];
+    const age = band[0] + die(band[1] - band[0] + 1, rng) - 1;
     const wealth = ROLL.wealth[dice.wealth - 1];
     const looks = ROLL.looks[dice.looks - 1];
-    const text = (sex === 'man' ? 'Man' : 'Woman') + ', ' + age + ', ' + ROLL_WORDS[eth][sex] + '. ' +
+
+    let origin, people, firstFrom, lastFrom;
+    const tables = SB.RollNames || [];
+    if (ROLL.origin[dice.origin - 1] === 'american' || !tables.length) {
+      dice.american = d6(rng);
+      origin = ROLL.american[dice.american - 1];
+      people = ROLL_WORDS[origin][sex];
+      firstFrom = AMERICAN_NAMES[origin][0];
+      lastFrom = AMERICAN_NAMES[origin][1];
+      if (Array.isArray(lastFrom)) lastFrom = pick(lastFrom, rng);
+    } else {
+      dice.country = die(tables.length, rng);
+      const t = tables[dice.country - 1];
+      origin = t.country;
+      people = t.people;
+      firstFrom = lastFrom = t.country;
+    }
+    const ft = nameTable(firstFrom), lt = nameTable(lastFrom);
+    const name = ft && lt ? pick(sex === 'man' ? ft.male : ft.female, rng) + ' ' + pick(lt.surnames, rng) : '';
+
+    const text = (sex === 'man' ? 'Man' : 'Woman') + ', ' + age + ', ' + people + '. ' +
       ROLL_WORDS[wealth] + ' ' + ROLL_WORDS[looks];
-    return { dice: dice, sex: sex, age: age, ethnicity: eth, wealth: wealth, looks: looks, text: text };
+    return { dice: dice, sex: sex, age: age, origin: origin, people: people, name: name,
+      wealth: wealth, looks: looks, text: text };
+  }
+
+  /* Is this description one a roll wrote (and so is its name)? A re-roll may
+   * rename those; a name somebody typed is theirs. */
+  function looksRolled(text) {
+    return /^(Man|Woman), \d+, [^.]+\. (Money is tight|Middle income|Well off):/.test(String(text || ''));
   }
 
   SB.Personas = {
-    ROLL: ROLL, rollPerson: rollPerson,
+    ROLL: ROLL, rollPerson: rollPerson, looksRolled: looksRolled,
     REF_TEMPLATES: REF_TEMPLATES,
     DEFAULT_REF_TEMPLATE: DEFAULT_REF_TEMPLATE,
     KINDS: KINDS, kindOf: kindOf, ofKind: ofKind, IMAGE_ADVICE: IMAGE_ADVICE,

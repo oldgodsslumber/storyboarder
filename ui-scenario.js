@@ -978,12 +978,29 @@
         t('on yes the rolled person replaces it, in the box and on the subject',
           /^(Man|Woman), \d+, /.test(per2.description) && rollBox.value === per2.description,
           per2.description);
+        t('a name somebody typed is kept', per2.name === 'Technician', per2.name);
         per2.description = '';
         rollBox.value = '';
+        per2.name = 'New person';
         askedR = 0;
         rollCard.querySelector('.roll-person').click();
         t('an empty description is filled without asking', askedR === 0 && /^(Man|Woman), /.test(per2.description),
           askedR + ' / ' + per2.description);
+        t('the placeholder name is replaced by a rolled one, in the box too',
+          /^\S+( \S+)+$/.test(per2.name) && per2.name !== 'New person' &&
+          rollCard.querySelector('.persona-name').value === per2.name, per2.name);
+        var rollWas = SB.Personas.rollPerson;
+        SB.Personas.rollPerson = function () {
+          var x = rollWas.apply(this, arguments);
+          x.name = 'Zed Rerolled';
+          return x;
+        };
+        rollCard.querySelector('.roll-person').click();
+        SB.Personas.rollPerson = rollWas;
+        t('a re-roll over a rolled person renames them again',
+          askedR === 1 && per2.name === 'Zed Rerolled', askedR + ' / ' + per2.name);
+        per2.name = 'Technician';
+        rollCard.querySelector('.persona-name').value = 'Technician';
         t('the roll never calls the writer', wrote === 0, wrote);
         SB.Prompts.raw = askWas;
         window.confirm = confirmWasR;
