@@ -1583,10 +1583,19 @@ body.stock-dragging .frame{outline:1px dashed color-mix(in srgb, var(--accent) 5
 .st-row .st-id{color:var(--fg-dim);font-size:11px}
 .st-row.lapsed .st-age{color:var(--danger);font-weight:600}
 
+/* ---------- waiting for Copilot (copilotjobs.js) ---------- */
+.copilot-bar{
+  position:fixed;right:14px;bottom:14px;z-index:79;display:flex;align-items:center;gap:8px;
+  max-width:min(520px,70vw);background:var(--bg3);border:1px solid var(--accent);border-radius:6px;
+  padding:7px 10px;box-shadow:0 4px 18px var(--shadow);font-size:12.5px;
+}
+.copilot-bar .copilot-msg{flex:1 1 auto}
+.copilot-bar .copilot-warn{color:var(--danger)}
+
 </style>
 </head>
 <body>
-<script>window.SB_BUILD = "2026-12-01 18:44 · bfb3140+";</script>
+<script>window.SB_BUILD = "2026-12-01 19:42 · 582ca76+";</script>
 
 <div id="app">
 
@@ -1851,7 +1860,7 @@ window.SB = window.SB || {};
      * request — same TypeError, same "Failed to fetch" — but the fix has
      * nothing to do with AI Studio. Providers mark those, and they are never
      * classified as a network block. */
-    if (e.localApi) return null;
+    if (e.localApi || e.copilot) return null;   // Copilot's path never calls Google
     if (e.blocked) return e.netKind || 'blocked';
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
     /* fetch itself rejecting — CORS, a proxy, DNS. No response ever arrived.
@@ -3578,6 +3587,273 @@ window.SB = window.SB || {};
 
 </script>
 <script>
+/* ===== js/copilotjobs.js ===== */
+/* copilotjobs.js — Microsoft 365 Copilot as the text writer.
+ *
+ * Copilot replaces GEMINI only: every text→text call (shot prompts, coverage,
+ * cleanup, rewrites, characters) already goes through SB.Prompts.ask, and the
+ * 'copilot' provider routes that here. ImagineArt is untouched.
+ *
+ * M365 Copilot has no API a page can send work to, so this is a mailbox. Asks
+ * are gathered for a moment and posted as one batch to storyboarder-mcp
+ * (https://storyboarder-mcp.web.app/api). The user then says "write my
+ * storyboard prompts" in Copilot, whose agent fetches the jobs and submits the
+ * answers through MCP tools on the same server. This polls for the answers and
+ * resolves each ask() with its JSON, so every caller — and every check the app
+ * runs on an answer — works exactly as it does with Gemini.
+ *
+ * The URL and token live in localStorage, like the Gemini key, and never in a
+ * .storyboard.
+ */
+(function (SB) {
+  'use strict';
+
+  const KEY = 'sb.copilotMcp';
+  const DEFAULT_URL = 'https://storyboarder-mcp.web.app';
+  const COLLECT_MS = 700;           // gather asks fired together into one batch
+  const POLL_VISIBLE = 4000, POLL_HIDDEN = 20000;
+  const PHRASE = 'write my storyboard prompts';
+
+  /* ---------------- config ---------------- */
+
+  function config() {
+    let v = {};
+    try { v = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { v = {}; }
+    return { url: v.url || '', token: v.token || '' };
+  }
+  function setConfig(v) {
+    const clean = {
+      url: String((v && v.url) || '').trim().replace(/\/+$/, ''),
+      token: SB.cleanKey ? SB.cleanKey(v && v.token) : String((v && v.token) || '').trim()
+    };
+    try {
+      if (clean.url || clean.token) localStorage.setItem(KEY, JSON.stringify(clean));
+      else localStorage.removeItem(KEY);
+    } catch (e) { }
+  }
+  function base(url) {
+    return String(url || config().url || DEFAULT_URL).trim().replace(/\/+$/, '');
+  }
+  function ready() { return !!config().token; }
+
+  function cerr(msg, extra) {
+    const e = new Error(msg);
+    e.copilot = true;           // never the AI Studio dialog: this path never calls Google
+    if (extra) Object.assign(e, extra);
+    return e;
+  }
+
+  /* ---------------- transport ---------------- */
+
+  function call(method, path, body, cfg) {
+    cfg = cfg || config();
+    const url = base(cfg.url) + path;
+    const opts = { method: method, headers: { 'Authorization': 'Bearer ' + cfg.token } };
+    if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    return fetch(url, opts).catch(function (e) {
+      throw cerr('storyboarder-mcp could not be reached (' + base(cfg.url) + '). ' +
+        'Check the server address in Settings → API, and your connection.', { unreachable: true, detail: e && e.message });
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        let j = null;
+        try { j = t ? JSON.parse(t) : {}; } catch (e) { j = null; }
+        if (!r.ok) {
+          const why = (j && j.error) || ('HTTP ' + r.status);
+          if (r.status === 401 || r.status === 403) {
+            throw cerr('storyboarder-mcp refused the token (' + why + '). Check the board token in ' +
+              'Settings → API → Microsoft 365 Copilot.', { status: r.status });
+          }
+          throw cerr('storyboarder-mcp: ' + why, { status: r.status });
+        }
+        if (!j) throw cerr('storyboarder-mcp answered, but not with JSON. Is the address right?');
+        return j;
+      });
+    });
+  }
+
+  /* Settings → "Test connection": the values typed, not the saved ones. */
+  function ping(url, token) {
+    return call('GET', '/api/ping', undefined, { url: url, token: SB.cleanKey ? SB.cleanKey(token) : token });
+  }
+
+  /* ---------------- the queue ---------------- */
+
+  const collecting = [];     // asks not yet posted: { job, resolve, reject }
+  const waiting = {};        // job id → { resolve, reject, at }
+  let collectTimer = null, pollTimer = null, failures = 0;
+
+  function waitingIds() { return Object.keys(waiting); }
+
+  function ask(text, schema, system, label) {
+    if (!ready()) return Promise.reject(cerr(notReady()));
+    return new Promise(function (resolve, reject) {
+      collecting.push({
+        job: { text: String(text || ''), system: system ? String(system) : '', schema: schema || null, label: label || '' },
+        resolve: resolve, reject: reject
+      });
+      if (!collectTimer) collectTimer = setTimeout(flush, COLLECT_MS);
+      paint();
+    });
+  }
+
+  function flush() {
+    collectTimer = null;
+    const batch = collecting.splice(0, collecting.length);
+    if (!batch.length) return;
+    const stamp = String(Date.now());
+    /* the server takes 50 per POST */
+    const chunks = [];
+    for (let i = 0; i < batch.length; i += 50) chunks.push(batch.slice(i, i + 50));
+    chunks.forEach(function (chunk) {
+      call('POST', '/api/jobs', {
+        jobs: chunk.map(function (x) { return Object.assign({ batch: stamp }, x.job); })
+      }).then(function (r) {
+        const ids = (r && r.ids) || [];
+        chunk.forEach(function (x, i) {
+          if (!ids[i]) { x.reject(cerr('storyboarder-mcp did not take this job.')); return; }
+          waiting[ids[i]] = { resolve: x.resolve, reject: x.reject, at: Date.now() };
+        });
+        paint();
+        schedule(true);
+      }).catch(function (e) {
+        chunk.forEach(function (x) { x.reject(e); });
+        paint();
+      });
+    });
+    paint();
+  }
+
+  function schedule(soon) {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = null;
+    if (!waitingIds().length) return;
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    pollTimer = setTimeout(poll, soon ? 1500 : (hidden ? POLL_HIDDEN : POLL_VISIBLE));
+  }
+
+  function poll() {
+    pollTimer = null;
+    const ids = waitingIds();
+    if (!ids.length) return;
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+    Promise.all(chunks.map(function (c) {
+      return call('GET', '/api/jobs?ids=' + c.map(encodeURIComponent).join(','));
+    })).then(function (rs) {
+      failures = 0;
+      rs.forEach(function (r) {
+        ((r && r.jobs) || []).forEach(function (j) {
+          const w = waiting[j.id];
+          if (!w) return;
+          if (j.status === 'done') {
+            delete waiting[j.id];
+            w.resolve(j.result || {});
+          } else if (j.status === 'failed') {
+            delete waiting[j.id];
+            w.reject(cerr('Copilot could not do this one: ' + (j.error || 'no reason given') + '.'));
+          } else if (j.status === 'gone') {
+            delete waiting[j.id];
+            w.reject(cerr('That Copilot job is gone from the server (cancelled, or older than a day).'));
+          }
+        });
+      });
+    }).catch(function () {
+      failures++;        // keep trying: the jobs are safe on the server for a day
+    }).then(function () {
+      paint();
+      schedule(false);
+    });
+  }
+
+  /* Cancel everything still waiting: the server forgets the jobs, and each
+   * caller's promise rejects, which every caller already reports as a failure. */
+  function cancelAll() {
+    const ids = waitingIds();
+    const pend = collecting.splice(0, collecting.length);
+    if (collectTimer) { clearTimeout(collectTimer); collectTimer = null; }
+    if (ids.length) call('DELETE', '/api/jobs?ids=' + ids.map(encodeURIComponent).join(',')).catch(function () { });
+    const e = function () { return cerr('Cancelled — Copilot was not asked.', { cancelled: true }); };
+    pend.forEach(function (x) { x.reject(e()); });
+    ids.forEach(function (id) { const w = waiting[id]; delete waiting[id]; w.reject(e()); });
+    paint();
+    schedule(false);
+  }
+
+  /* A closed tab cannot collect its answers, so it withdraws its jobs rather
+   * than leave Copilot writing for nobody. */
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('pagehide', function () {
+      const ids = waitingIds();
+      if (!ids.length || !ready()) return;
+      try {
+        fetch(base() + '/api/jobs?ids=' + ids.map(encodeURIComponent).join(','), {
+          method: 'DELETE', keepalive: true, headers: { 'Authorization': 'Bearer ' + config().token }
+        });
+      } catch (e) { }
+    });
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && waitingIds().length) schedule(true);
+      });
+    }
+  }
+
+  /* ---------------- the banner ---------------- */
+
+  let bar = null;
+  function paint() {
+    if (typeof document === 'undefined' || !document.body || !SB.el) return;
+    const n = waitingIds().length + collecting.length;
+    if (!n) { if (bar) { bar.remove(); bar = null; } return; }
+    if (!bar) {
+      bar = SB.el('div', 'copilot-bar');
+      bar.setAttribute('role', 'status');
+      document.body.appendChild(bar);
+    }
+    bar.innerHTML = '';
+    const msg = SB.el('span', 'copilot-msg');
+    if (!waitingIds().length) {
+      msg.textContent = 'Sending ' + n + ' job' + (n === 1 ? '' : 's') + ' to Copilot…';
+    } else {
+      msg.appendChild(document.createTextNode(n + ' job' + (n === 1 ? '' : 's') +
+        ' waiting for Copilot. In Copilot, say '));
+      msg.appendChild(SB.el('b', null, '“' + PHRASE + '”'));
+      msg.appendChild(document.createTextNode('.'));
+      if (failures >= 3) msg.appendChild(SB.el('span', 'copilot-warn', ' Can’t reach storyboarder-mcp — still trying.'));
+    }
+    bar.appendChild(msg);
+    const copy = SB.el('button', 'mini', 'Copy phrase');
+    copy.title = 'Copy “' + PHRASE + '” to paste into Copilot';
+    copy.onclick = function () {
+      try {
+        navigator.clipboard.writeText(PHRASE).then(function () { copy.textContent = 'Copied'; });
+      } catch (e) { }
+    };
+    bar.appendChild(copy);
+    const cancel = SB.el('button', 'mini', 'Cancel all');
+    cancel.onclick = cancelAll;
+    bar.appendChild(cancel);
+  }
+
+  function notReady() {
+    return 'No storyboard-mcp token. Add the board token in Settings → API → Microsoft 365 Copilot.';
+  }
+
+  SB.CopilotJobs = {
+    DEFAULT_URL: DEFAULT_URL, PHRASE: PHRASE,
+    config: config, setConfig: setConfig, ready: ready, notReady: notReady,
+    ask: ask, ping: ping, cancelAll: cancelAll,
+    waiting: function () { return waitingIds().length + collecting.length; },
+    _poll: poll, _flush: flush
+  };
+
+})(window.SB);
+
+</script>
+<script>
 /* ===== js/providers.js ===== */
 /* providers.js — where the prompt WRITER runs.
  *
@@ -3974,10 +4250,37 @@ window.SB = window.SB || {};
     return err;
   }
 
+  /* ---------------- copilot ----------------
+   *
+   * Microsoft 365 Copilot, through the storyboarder-mcp mailbox (copilotjobs.js).
+   * It replaces Gemini for text only. There is no request body to build and no
+   * reply to parse: ask() hands over text + schema + system and gets the JSON
+   * back, so prompts.js routes straight to it.
+   *
+   * batch: answers arrive when the user asks Copilot, not seconds later, so
+   * loops that would run one job after another start them all at once instead,
+   * and a failed check is marked on the card rather than sent back for another
+   * round. */
+  const copilot = {
+    id: 'copilot',
+    label: 'Microsoft 365 Copilot',
+    supportsSchema: false,
+    needsKey: true,
+    batch: true,
+    model: function () { return 'copilot'; },
+    schemaFor: function () { return false; },
+    ready: function () { return !!(SB.CopilotJobs && SB.CopilotJobs.ready()); },
+    notReady: function () {
+      return SB.CopilotJobs ? SB.CopilotJobs.notReady()
+        : 'Microsoft 365 Copilot is not available in this build.';
+    },
+    ask: function (text, schema, system) { return SB.CopilotJobs.ask(text, schema, system); }
+  };
+
   /* ---------------- registry ---------------- */
 
-  const ALL = { gemini: gemini, ooba: ooba };
-  const ORDER = ['gemini', 'ooba'];
+  const ALL = { gemini: gemini, copilot: copilot, ooba: ooba };
+  const ORDER = ['gemini', 'copilot', 'ooba'];
 
   function normalize(id) { return ALL[id] ? id : 'gemini'; }
 
@@ -22242,6 +22545,8 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
   function ask(text, schema, system) {
     const prov = SB.Providers.active();
     if (!prov.ready()) return Promise.reject(new Error(prov.notReady()));
+    /* A writer that takes the job whole (Copilot) — no body, no reply to parse. */
+    if (prov.ask) return prov.ask(text, schema, system);
     const mdl = prov.model();
     const hint = schema
       ? NO_SCHEMA_HINT + '\nUse exactly this shape and these key names: ' + JSON.stringify(shapeOf(schema))
@@ -22317,6 +22622,10 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     if (!job.check) return Promise.resolve(res);
     const bad = job.check(res);
     if (!bad.length) return Promise.resolve(res);
+    /* With Copilot every rewrite is another manual round, so the answer is kept
+       and its problems are marked on the card — the same outcome as a Gemini
+       rewrite that still fails. */
+    if (SB.Providers.active().batch) return Promise.resolve(res);
     /* The draft goes back with the problems: told only "keep everything else the same", the writer had never
        seen what it wrote, so a rewrite asked to fix one word came back as a different prompt. */
     let draft = '';
@@ -22444,10 +22753,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
 
     /* One after another. Two jobs only happen when the image and the video
      * model differ, and a wall that stops the first would stop the second. */
-    function step(i) {
-      if (i >= jobs.length) return Promise.resolve();
-      if (lastError && SB.netKind(lastError)) return Promise.resolve();
-      const j = jobs[i];
+    function runOne(j) {
       return (j.local ? Promise.resolve(j.local()) : callWriter(j.text, j.keys, j.system).then(function (res) {
         return verify(j, res);
       })).then(function (res) {
@@ -22515,10 +22821,18 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
       }).catch(function (e) {
         lastError = e;
         console.error('[storyboarder] prompt failed', e);
-      }).then(function () { return step(i + 1); });
+      });
+    }
+    function step(i) {
+      if (i >= jobs.length) return Promise.resolve();
+      if (lastError && SB.netKind(lastError)) return Promise.resolve();
+      return runOne(jobs[i]).then(function () { return step(i + 1); });
     }
 
-    return step(0).then(function () {
+    /* Copilot answers when it is asked, so the image and the video job go
+       together and land in the same round. */
+    const run = prov.batch ? Promise.all(jobs.map(runOne)) : step(0);
+    return run.then(function () {
       done();
       /* This lands whenever the writer model is done — which is routinely
          while the user has moved on and is typing in another box. It waits
@@ -23526,6 +23840,10 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
 
     /* Same shape as the prompt writer: one canary, then two more lanes, so a
      * blocked network costs one request instead of forty. */
+    /* Copilot answers a whole batch in one round, so everything goes at once. */
+    if (SB.Providers.active().batch) {
+      return Promise.all(pending.map(function () { return worker(); })).then(finish);
+    }
     return worker().then(function () {
       if (!pending.length) return;
       const lanes = [];
@@ -23900,7 +24218,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     const provWrap = SB.el('div', 'prov-pick pt-prov');
     SB.Providers.list().forEach(function (prov) {
       const b = SB.el('button', 'tb toggle' + (prov.id === SB.Providers.activeId() ? ' on' : ''),
-        prov.id === 'gemini' ? 'Gemini' : 'Local');
+        prov.id === 'gemini' ? 'Gemini' : prov.id === 'copilot' ? 'Copilot' : 'Local');
       b.title = prov.label;
       b.onclick = function () { SB.Providers.setActive(prov.id); SB.app.changed(true); render(); };
       provWrap.appendChild(b);
@@ -24000,6 +24318,11 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
   function usageBit() {
     const p = P();
     const wrap = SB.el('span', 'pt-usage-wrap');
+    if (SB.Providers.activeId() === 'copilot') {
+      usageEl = null; limitEl = null;
+      wrap.appendChild(SB.el('span', 'pp-usage', 'Microsoft 365 Copilot'));
+      return wrap;
+    }
     if (SB.Providers.activeId() !== 'gemini') {
       usageEl = null; limitEl = null;
       const o = SB.Store.getOoba();
@@ -24193,6 +24516,16 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
       SB.Prompts.generateFor(j.sh, j.roles).then(function () { paintGens(); refreshUsage(); next(); })
         .catch(function (e) { failed++; if (!firstErr) firstErr = e; if (fatal(e)) stopped = true; paintGens(); next(); });
     };
+    /* Copilot: every card goes in one batch, answered in one Copilot round. */
+    if (SB.Providers.active().batch) {
+      setStatus('sent ' + jobs.length + ' card' + (jobs.length === 1 ? '' : 's') + ' to Copilot — in Copilot, say “' +
+        SB.CopilotJobs.PHRASE + '”');
+      Promise.all(jobs.map(function (j) {
+        return SB.Prompts.generateFor(j.sh, j.roles).then(function () { paintGens(); })
+          .catch(function (e) { failed++; if (!firstErr) firstErr = e; paintGens(); });
+      })).then(function () { i = jobs.length; next(); });
+      return;
+    }
     next();
   }
 
@@ -28663,7 +28996,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     panels.api.appendChild(SB.el('div', 'pp-label', 'Who writes the prompts'));
     panels.api.appendChild(provRow);
     panels.api.appendChild(SB.el('div', 'pp-note',
-      'The choice is saved with the project. Both sides keep their own model and ' +
+      'The choice is saved with the project. Each one keeps its own settings and ' +
       'credentials in this browser, so switching back is lossless.'));
     SB.Providers.list().forEach(function (prov) {
       panels.api.appendChild(provBlocks[prov.id]);
@@ -28939,6 +29272,50 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     oobaPanel.appendChild(oActs);
     oobaPanel.appendChild(oNote);
 
+    /* ---- Microsoft 365 Copilot, through storyboarder-mcp ----
+     * Replaces Gemini for writing text only; ImagineArt is set up below as
+     * before. Per browser, like the Gemini key: never saved in the board. */
+    const cpPanel = provBlocks.copilot;
+    let cUrl = null, cTok = null;
+    if (cpPanel && SB.CopilotJobs) {
+      const cpSaved = SB.CopilotJobs.config();
+      cpPanel.appendChild(SB.el('div', 'pp-note',
+        'Your company’s Copilot writes the prompts instead of Gemini. Writing a prompt queues it; ' +
+        'then, in Microsoft 365 Copilot, say “' + SB.CopilotJobs.PHRASE + '” and the answers come ' +
+        'back into the cards on their own. Image and video generation (ImagineArt) is not affected.'));
+      cUrl = document.createElement('input');
+      cUrl.type = 'text';
+      cUrl.value = cpSaved.url || '';
+      cUrl.placeholder = SB.CopilotJobs.DEFAULT_URL;
+      cpPanel.appendChild(field('Server address', cUrl));
+      cpPanel.appendChild(SB.el('div', 'pp-note', 'Blank means ' + SB.CopilotJobs.DEFAULT_URL + '.'));
+      cTok = document.createElement('input');
+      cTok.type = 'password';
+      cTok.value = cpSaved.token || '';
+      cTok.placeholder = 'the board token';
+      cpPanel.appendChild(field('Board token', cTok));
+      cpPanel.appendChild(SB.el('div', 'pp-note',
+        'The board token, not the Copilot one — each only opens its own side of the server.'));
+      const cActs = SB.el('div', 'pp-actions');
+      const cTest = SB.el('button', 'tb', 'Test connection');
+      const cNote = SB.el('span', 'pp-note', '');
+      cTest.onclick = function () {
+        cTest.disabled = true;
+        cNote.textContent = 'checking…';
+        cNote.classList.remove('err');
+        SB.CopilotJobs.ping(cUrl.value, cTok.value).then(function (r) {
+          cNote.textContent = 'connected to ' + (r.name || 'the server') + ' ' + (r.version || '') +
+            (r.waiting ? ' — ' + r.waiting + ' job' + (r.waiting === 1 ? '' : 's') + ' waiting for Copilot' : '') + '.';
+        }).catch(function (e) {
+          cNote.textContent = e.message || String(e);
+          cNote.classList.add('err');
+        }).then(function () { cTest.disabled = false; });
+      };
+      cActs.appendChild(cTest);
+      cpPanel.appendChild(cActs);
+      cpPanel.appendChild(cNote);
+    }
+
     showProvider(chosenProvider);
 
     select(startTab && panels[startTab] ? startTab : 'general');
@@ -28997,6 +29374,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
             if (SB.Getty && gettyKeyEl) SB.Getty.setKey(gettyKeyEl.value.trim());
             if (SB.Getty && gettyKeepEl) SB.Getty.setKeepComp(gettyKeepEl.checked);
             SB.Store.setOoba({ url: oUrl.value, model: oobaModel, key: oKey.value });
+            if (cTok && SB.CopilotJobs) SB.CopilotJobs.setConfig({ url: cUrl.value, token: cTok.value });
             p.settings.imagineAspect = imAspect.value || '16:9';
             p.settings.imagineResolution = imRes.value || 'best';
             p.settings.imagineDuration = imDur.value || '';

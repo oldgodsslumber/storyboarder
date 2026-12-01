@@ -393,10 +393,37 @@
     return err;
   }
 
+  /* ---------------- copilot ----------------
+   *
+   * Microsoft 365 Copilot, through the storyboarder-mcp mailbox (copilotjobs.js).
+   * It replaces Gemini for text only. There is no request body to build and no
+   * reply to parse: ask() hands over text + schema + system and gets the JSON
+   * back, so prompts.js routes straight to it.
+   *
+   * batch: answers arrive when the user asks Copilot, not seconds later, so
+   * loops that would run one job after another start them all at once instead,
+   * and a failed check is marked on the card rather than sent back for another
+   * round. */
+  const copilot = {
+    id: 'copilot',
+    label: 'Microsoft 365 Copilot',
+    supportsSchema: false,
+    needsKey: true,
+    batch: true,
+    model: function () { return 'copilot'; },
+    schemaFor: function () { return false; },
+    ready: function () { return !!(SB.CopilotJobs && SB.CopilotJobs.ready()); },
+    notReady: function () {
+      return SB.CopilotJobs ? SB.CopilotJobs.notReady()
+        : 'Microsoft 365 Copilot is not available in this build.';
+    },
+    ask: function (text, schema, system) { return SB.CopilotJobs.ask(text, schema, system); }
+  };
+
   /* ---------------- registry ---------------- */
 
-  const ALL = { gemini: gemini, ooba: ooba };
-  const ORDER = ['gemini', 'ooba'];
+  const ALL = { gemini: gemini, copilot: copilot, ooba: ooba };
+  const ORDER = ['gemini', 'copilot', 'ooba'];
 
   function normalize(id) { return ALL[id] ? id : 'gemini'; }
 

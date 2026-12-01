@@ -296,7 +296,7 @@
     const provWrap = SB.el('div', 'prov-pick pt-prov');
     SB.Providers.list().forEach(function (prov) {
       const b = SB.el('button', 'tb toggle' + (prov.id === SB.Providers.activeId() ? ' on' : ''),
-        prov.id === 'gemini' ? 'Gemini' : 'Local');
+        prov.id === 'gemini' ? 'Gemini' : prov.id === 'copilot' ? 'Copilot' : 'Local');
       b.title = prov.label;
       b.onclick = function () { SB.Providers.setActive(prov.id); SB.app.changed(true); render(); };
       provWrap.appendChild(b);
@@ -396,6 +396,11 @@
   function usageBit() {
     const p = P();
     const wrap = SB.el('span', 'pt-usage-wrap');
+    if (SB.Providers.activeId() === 'copilot') {
+      usageEl = null; limitEl = null;
+      wrap.appendChild(SB.el('span', 'pp-usage', 'Microsoft 365 Copilot'));
+      return wrap;
+    }
     if (SB.Providers.activeId() !== 'gemini') {
       usageEl = null; limitEl = null;
       const o = SB.Store.getOoba();
@@ -589,6 +594,16 @@
       SB.Prompts.generateFor(j.sh, j.roles).then(function () { paintGens(); refreshUsage(); next(); })
         .catch(function (e) { failed++; if (!firstErr) firstErr = e; if (fatal(e)) stopped = true; paintGens(); next(); });
     };
+    /* Copilot: every card goes in one batch, answered in one Copilot round. */
+    if (SB.Providers.active().batch) {
+      setStatus('sent ' + jobs.length + ' card' + (jobs.length === 1 ? '' : 's') + ' to Copilot — in Copilot, say “' +
+        SB.CopilotJobs.PHRASE + '”');
+      Promise.all(jobs.map(function (j) {
+        return SB.Prompts.generateFor(j.sh, j.roles).then(function () { paintGens(); })
+          .catch(function (e) { failed++; if (!firstErr) firstErr = e; paintGens(); });
+      })).then(function () { i = jobs.length; next(); });
+      return;
+    }
     next();
   }
 

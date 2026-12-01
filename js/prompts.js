@@ -417,6 +417,8 @@
   function ask(text, schema, system) {
     const prov = SB.Providers.active();
     if (!prov.ready()) return Promise.reject(new Error(prov.notReady()));
+    /* A writer that takes the job whole (Copilot) — no body, no reply to parse. */
+    if (prov.ask) return prov.ask(text, schema, system);
     const mdl = prov.model();
     const hint = schema
       ? NO_SCHEMA_HINT + '\nUse exactly this shape and these key names: ' + JSON.stringify(shapeOf(schema))
@@ -492,6 +494,10 @@
     if (!job.check) return Promise.resolve(res);
     const bad = job.check(res);
     if (!bad.length) return Promise.resolve(res);
+    /* With Copilot every rewrite is another manual round, so the answer is kept
+       and its problems are marked on the card — the same outcome as a Gemini
+       rewrite that still fails. */
+    if (SB.Providers.active().batch) return Promise.resolve(res);
     /* The draft goes back with the problems: told only "keep everything else the same", the writer had never
        seen what it wrote, so a rewrite asked to fix one word came back as a different prompt. */
     let draft = '';
@@ -619,10 +625,7 @@
 
     /* One after another. Two jobs only happen when the image and the video
      * model differ, and a wall that stops the first would stop the second. */
-    function step(i) {
-      if (i >= jobs.length) return Promise.resolve();
-      if (lastError && SB.netKind(lastError)) return Promise.resolve();
-      const j = jobs[i];
+    function runOne(j) {
       return (j.local ? Promise.resolve(j.local()) : callWriter(j.text, j.keys, j.system).then(function (res) {
         return verify(j, res);
       })).then(function (res) {
@@ -690,10 +693,18 @@
       }).catch(function (e) {
         lastError = e;
         console.error('[storyboarder] prompt failed', e);
-      }).then(function () { return step(i + 1); });
+      });
+    }
+    function step(i) {
+      if (i >= jobs.length) return Promise.resolve();
+      if (lastError && SB.netKind(lastError)) return Promise.resolve();
+      return runOne(jobs[i]).then(function () { return step(i + 1); });
     }
 
-    return step(0).then(function () {
+    /* Copilot answers when it is asked, so the image and the video job go
+       together and land in the same round. */
+    const run = prov.batch ? Promise.all(jobs.map(runOne)) : step(0);
+    return run.then(function () {
       done();
       /* This lands whenever the writer model is done — which is routinely
          while the user has moved on and is typing in another box. It waits

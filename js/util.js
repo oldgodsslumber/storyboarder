@@ -136,7 +136,7 @@ window.SB = window.SB || {};
      * request — same TypeError, same "Failed to fetch" — but the fix has
      * nothing to do with AI Studio. Providers mark those, and they are never
      * classified as a network block. */
-    if (e.localApi) return null;
+    if (e.localApi || e.copilot) return null;   // Copilot's path never calls Google
     if (e.blocked) return e.netKind || 'blocked';
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
     /* fetch itself rejecting — CORS, a proxy, DNS. No response ever arrived.

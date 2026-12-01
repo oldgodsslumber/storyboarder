@@ -1299,7 +1299,7 @@
     panels.api.appendChild(SB.el('div', 'pp-label', 'Who writes the prompts'));
     panels.api.appendChild(provRow);
     panels.api.appendChild(SB.el('div', 'pp-note',
-      'The choice is saved with the project. Both sides keep their own model and ' +
+      'The choice is saved with the project. Each one keeps its own settings and ' +
       'credentials in this browser, so switching back is lossless.'));
     SB.Providers.list().forEach(function (prov) {
       panels.api.appendChild(provBlocks[prov.id]);
@@ -1575,6 +1575,50 @@
     oobaPanel.appendChild(oActs);
     oobaPanel.appendChild(oNote);
 
+    /* ---- Microsoft 365 Copilot, through storyboarder-mcp ----
+     * Replaces Gemini for writing text only; ImagineArt is set up below as
+     * before. Per browser, like the Gemini key: never saved in the board. */
+    const cpPanel = provBlocks.copilot;
+    let cUrl = null, cTok = null;
+    if (cpPanel && SB.CopilotJobs) {
+      const cpSaved = SB.CopilotJobs.config();
+      cpPanel.appendChild(SB.el('div', 'pp-note',
+        'Your company’s Copilot writes the prompts instead of Gemini. Writing a prompt queues it; ' +
+        'then, in Microsoft 365 Copilot, say “' + SB.CopilotJobs.PHRASE + '” and the answers come ' +
+        'back into the cards on their own. Image and video generation (ImagineArt) is not affected.'));
+      cUrl = document.createElement('input');
+      cUrl.type = 'text';
+      cUrl.value = cpSaved.url || '';
+      cUrl.placeholder = SB.CopilotJobs.DEFAULT_URL;
+      cpPanel.appendChild(field('Server address', cUrl));
+      cpPanel.appendChild(SB.el('div', 'pp-note', 'Blank means ' + SB.CopilotJobs.DEFAULT_URL + '.'));
+      cTok = document.createElement('input');
+      cTok.type = 'password';
+      cTok.value = cpSaved.token || '';
+      cTok.placeholder = 'the board token';
+      cpPanel.appendChild(field('Board token', cTok));
+      cpPanel.appendChild(SB.el('div', 'pp-note',
+        'The board token, not the Copilot one — each only opens its own side of the server.'));
+      const cActs = SB.el('div', 'pp-actions');
+      const cTest = SB.el('button', 'tb', 'Test connection');
+      const cNote = SB.el('span', 'pp-note', '');
+      cTest.onclick = function () {
+        cTest.disabled = true;
+        cNote.textContent = 'checking…';
+        cNote.classList.remove('err');
+        SB.CopilotJobs.ping(cUrl.value, cTok.value).then(function (r) {
+          cNote.textContent = 'connected to ' + (r.name || 'the server') + ' ' + (r.version || '') +
+            (r.waiting ? ' — ' + r.waiting + ' job' + (r.waiting === 1 ? '' : 's') + ' waiting for Copilot' : '') + '.';
+        }).catch(function (e) {
+          cNote.textContent = e.message || String(e);
+          cNote.classList.add('err');
+        }).then(function () { cTest.disabled = false; });
+      };
+      cActs.appendChild(cTest);
+      cpPanel.appendChild(cActs);
+      cpPanel.appendChild(cNote);
+    }
+
     showProvider(chosenProvider);
 
     select(startTab && panels[startTab] ? startTab : 'general');
@@ -1633,6 +1677,7 @@
             if (SB.Getty && gettyKeyEl) SB.Getty.setKey(gettyKeyEl.value.trim());
             if (SB.Getty && gettyKeepEl) SB.Getty.setKeepComp(gettyKeepEl.checked);
             SB.Store.setOoba({ url: oUrl.value, model: oobaModel, key: oKey.value });
+            if (cTok && SB.CopilotJobs) SB.CopilotJobs.setConfig({ url: cUrl.value, token: cTok.value });
             p.settings.imagineAspect = imAspect.value || '16:9';
             p.settings.imagineResolution = imRes.value || 'best';
             p.settings.imagineDuration = imDur.value || '';

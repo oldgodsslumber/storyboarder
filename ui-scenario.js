@@ -3490,6 +3490,23 @@
         document.querySelectorAll('.modal .tab-panel.on .prov-block:not(.hidden)').length);
       t('api tab can refresh from the key',
         /Refresh list/.test(document.querySelector('.modal .tab-panel.on .pp-actions').textContent), '');
+      {
+        const cp = document.querySelector('.modal .tab-panel.on [data-prov="copilot"]');
+        t('Microsoft 365 Copilot has its own panel', !!cp, 'missing');
+        t('with a server address and a board token',
+          !!cp && cp.querySelectorAll('input[type="text"]').length === 1 &&
+          cp.querySelectorAll('input[type="password"]').length === 1, '');
+        t('and says ImagineArt is not affected', !!cp && /ImagineArt\) is not affected/.test(cp.textContent), '');
+        const pick = Array.prototype.filter.call(document.querySelectorAll('.modal .tab-panel.on .prov-pick .tb'),
+          function (b) { return b.textContent === 'Microsoft 365 Copilot'; })[0];
+        t('it can be picked as the writer', !!pick, '');
+        if (pick) pick.click();
+        t('picking it shows its panel alone', !!cp && !cp.classList.contains('hidden') &&
+          document.querySelectorAll('.modal .tab-panel.on .prov-block:not(.hidden)').length === 1, '');
+        const gem = Array.prototype.filter.call(document.querySelectorAll('.modal .tab-panel.on .prov-pick .tb'),
+          function (b) { return b.textContent === 'Google Gemini'; })[0];
+        if (gem) gem.click();
+      }
       tab('Models & templates');
       document.querySelectorAll('.modal .model-row .mini')[0].click();
       t('templates open per model',

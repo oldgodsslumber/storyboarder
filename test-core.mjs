@@ -4060,5 +4060,128 @@ console.log('\n— 3D blocking (pose.js) —');
   eq(!!SB.Model.duplicateShot(old, old.scenes[0].shots[0].id), true, 'so duplicating it does not throw');
 }
 
+
+console.log('\n— Microsoft 365 Copilot as the writer (storyboarder-mcp) —');
+{
+  /* The client against the REAL server logic, in memory: Storyboarder's fetches
+     are routed into storyboarder-mcp's handle(), and the test plays Copilot by
+     calling its MCP tools. Skipped if the server repo is not beside this one. */
+  const { createRequire } = await import('node:module');
+  const { existsSync } = await import('node:fs');
+  const serverCore = join(root, '..', 'storyboarder-mcp', 'functions', 'lib', 'core.js');
+  if (!existsSync(serverCore)) {
+    console.log('  skip (no ../storyboarder-mcp beside this repo)');
+  } else {
+    const core = createRequire(import.meta.url)(serverCore);
+    const BOARD = 'test-board-token', COPILOT = 'test-copilot-token';
+    const tokens = {};
+    tokens[core.sha256(BOARD)] = { name: 'sb', role: 'board', owner: 'me' };
+    tokens[core.sha256(COPILOT)] = { name: 'cp', role: 'copilot', owner: 'me' };
+    const deps = { store: core.memoryStore(), tokens: tokens, now: Date.now };
+    const posts = [];
+    sandbox.fetch = (url, init) => {
+      init = init || {};
+      const u = new URL(url);
+      const query = {};
+      u.searchParams.forEach((v, k) => { query[k] = v; });
+      const headers = {};
+      Object.keys(init.headers || {}).forEach(k => { headers[k.toLowerCase()] = init.headers[k]; });
+      const body = init.body ? JSON.parse(init.body) : undefined;
+      if ((init.method || 'GET') === 'POST') posts.push(body);
+      return core.handle({ method: init.method || 'GET', path: u.pathname, headers, query, body }, deps)
+        .then(r => ({ ok: r.status < 300, status: r.status, text: () => Promise.resolve(r.body === '' ? '' : JSON.stringify(r.body)) }));
+    };
+    let rid = 0;
+    const copilot = (name, args) => core.handle({
+      method: 'POST', path: '/mcp', headers: { authorization: 'Bearer ' + COPILOT }, query: {},
+      body: { jsonrpc: '2.0', id: ++rid, method: 'tools/call', params: { name, arguments: args || {} } }
+    }, deps).then(r => r.body.result);
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0)); };
+    vm.runInContext(readFileSync(join(root, 'js/copilotjobs.js'), 'utf8'), sandbox, { filename: 'js/copilotjobs.js' });
+
+    const p = SB.Model.newProject();
+    SB.app = { project: p, changed() { } };
+    p.settings.aiProvider = 'copilot';
+    eq(SB.Providers.activeId(), 'copilot', 'copilot is a provider the board can choose');
+    eq(SB.Providers.list().map(x => x.id), ['gemini', 'copilot', 'ooba'], 'listed between Gemini and the local model');
+    let notReady = '';
+    await SB.Prompts.raw('X', null).catch(e => { notReady = e.message; });
+    eq(/board token/.test(notReady), true, 'without a token it says what to set');
+
+    SB.CopilotJobs.setConfig({ url: 'https://storyboarder-mcp.example/', token: ' ' + BOARD + '​' });
+    eq(SB.CopilotJobs.config().token, BOARD, 'the token is cleaned like the Gemini key');
+    eq(SB.CopilotJobs.config().url, 'https://storyboarder-mcp.example', 'trailing slash dropped');
+
+    const S = { type: 'OBJECT', properties: { imagePrompt: { type: 'STRING' } }, required: ['imagePrompt'] };
+    const a = SB.Prompts.raw('Write shot 1A.', S, 'You write prompts.');
+    const b = SB.Prompts.raw('Write shot 1B.', S, 'You write prompts.');
+    SB.CopilotJobs._flush();
+    await settle();
+    eq(posts.length, 1, 'two asks fired together go in one POST');
+    eq(posts[0] && posts[0].jobs.length, 2, 'carrying both jobs');
+    eq(SB.CopilotJobs.waiting(), 2, 'and both are waiting');
+
+    const got = await copilot('get_storyboard_jobs');
+    eq(got.structuredContent.jobs.length, 2, 'Copilot sees both');
+    eq(/You write prompts\./.test(got.content[0].text) && /Write shot 1A\./.test(got.content[0].text), true,
+      'with the system instructions and the task');
+    const ids = got.structuredContent.jobs.map(j => j.job_id);
+    await copilot('submit_storyboard_result', { job_id: ids[0], result_json: '{"imagePrompt":"Shot 1A, wide."}' });
+    await copilot('report_job_problem', { job_id: ids[1], reason: 'The task was unreadable.' });
+    SB.CopilotJobs._poll();
+    const ra = await a;
+    eq(ra.imagePrompt, 'Shot 1A, wide.', 'the answer resolves the ask with its JSON');
+    let eb = null;
+    await b.catch(e => { eb = e; });
+    eq(/unreadable/.test(eb && eb.message), true, 'a reported problem rejects with the reason Copilot gave');
+    eq(SB.netKind(eb), null, 'and never opens the AI Studio dialog');
+    eq(deps.store.rows[ids[0]], undefined, 'the delivered result is gone from the server');
+
+    /* cancel */
+    const c = SB.Prompts.raw('Write shot 2A.', S, 'sys');
+    SB.CopilotJobs._flush();
+    await settle();
+    SB.CopilotJobs.cancelAll();
+    let ec = null;
+    await c.catch(e => { ec = e; });
+    eq(!!(ec && ec.cancelled), true, 'Cancel all rejects what was waiting');
+    await settle();
+    eq(Object.keys(deps.store.rows).length, 0, 'and withdraws it from the server');
+
+    /* a whole shot: image + video in ONE round; a failed check is marked, not re-asked */
+    const sc = p.scenes[0];
+    const sh = SB.Model.addShot(p, sc.id, {});
+    sh.description = 'A courier hands a parcel across a counter.';
+    const im = SB.Model.imageModel(p), vmod = SB.Model.videoModel(p);
+    posts.length = 0;
+    const gen = SB.Prompts.generateFor(sh, { image: true, video: true });
+    await new Promise(r => setTimeout(r, 0));
+    SB.CopilotJobs._flush();
+    await settle();
+    const fresh = await copilot('get_storyboard_jobs');
+    eq(posts.length, 1, 'one shot: its image and video jobs are posted together');
+    eq(fresh.structuredContent.jobs.length >= 1, true, 'and handed to Copilot at once (' + fresh.structuredContent.jobs.length + ')');
+    for (const j of fresh.structuredContent.jobs) {
+      const ans = {};
+      j.keys.forEach(k => {
+        ans[k] = /video/i.test(k) ? 'The camera pushes in as she hands it over.' : 'A courier at a counter, warm light.';
+      });
+      await copilot('submit_storyboard_result', { job_id: j.job_id, result_json: JSON.stringify(ans) });
+    }
+    SB.CopilotJobs._poll();
+    let genErr = null;
+    await gen.catch(e => { genErr = e; });
+    eq(genErr && genErr.message, null, 'the shot is written without error');
+    await settle();
+    eq(posts.length, 1, 'a failed check (an invented camera push) is not sent back for another round');
+    if (im) eq(!!(sh.prompts[im.id] && sh.prompts[im.id].imagePrompt), true, 'the image prompt landed on the card');
+    if (vmod) eq(!!(sh.prompts[vmod.id] && sh.prompts[vmod.id].videoPrompt), true, 'so did the video prompt');
+
+    eq(SB.Store.serialize(p).indexOf(BOARD) < 0, true, 'the token never goes into a saved board');
+    delete sandbox.fetch;
+    p.settings.aiProvider = 'gemini';
+  }
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed\n');
 process.exit(fail ? 1 : 0);

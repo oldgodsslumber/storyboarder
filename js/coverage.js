@@ -898,6 +898,10 @@
 
     /* Same shape as the prompt writer: one canary, then two more lanes, so a
      * blocked network costs one request instead of forty. */
+    /* Copilot answers a whole batch in one round, so everything goes at once. */
+    if (SB.Providers.active().batch) {
+      return Promise.all(pending.map(function () { return worker(); })).then(finish);
+    }
     return worker().then(function () {
       if (!pending.length) return;
       const lanes = [];

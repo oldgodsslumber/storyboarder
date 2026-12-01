@@ -1576,3 +1576,12 @@ body.stock-dragging .frame{outline:1px dashed color-mix(in srgb, var(--accent) 5
 .st-row img{width:52px;height:32px;object-fit:cover;border-radius:3px;background:var(--bg3)}
 .st-row .st-id{color:var(--fg-dim);font-size:11px}
 .st-row.lapsed .st-age{color:var(--danger);font-weight:600}
+
+/* ---------- waiting for Copilot (copilotjobs.js) ---------- */
+.copilot-bar{
+  position:fixed;right:14px;bottom:14px;z-index:79;display:flex;align-items:center;gap:8px;
+  max-width:min(520px,70vw);background:var(--bg3);border:1px solid var(--accent);border-radius:6px;
+  padding:7px 10px;box-shadow:0 4px 18px var(--shadow);font-size:12.5px;
+}
+.copilot-bar .copilot-msg{flex:1 1 auto}
+.copilot-bar .copilot-warn{color:var(--danger)}
