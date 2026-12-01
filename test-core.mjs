@@ -4135,7 +4135,38 @@ console.log('\n— Microsoft 365 Copilot as the writer (storyboarder-mcp) —');
     await b.catch(e => { eb = e; });
     eq(/unreadable/.test(eb && eb.message), true, 'a reported problem rejects with the reason Copilot gave');
     eq(SB.netKind(eb), null, 'and never opens the AI Studio dialog');
-    eq(deps.store.rows[ids[0]], undefined, 'the delivered result is gone from the server');
+    await settle();
+    eq(deps.store.rows[ids[0]], undefined, 'the delivered result is gone from the server once the board has it');
+
+    /* the response carrying an answer is lost after the server has delivered it */
+    const lostAsk = SB.Prompts.raw('Write shot 3A.', S, 'sys');
+    SB.CopilotJobs._flush();
+    await settle();
+    const lg = await copilot('get_storyboard_jobs');
+    await copilot('submit_storyboard_result', { job_id: lg.structuredContent.jobs[0].job_id, result_json: '{"imagePrompt":"Kept."}' });
+    const realFetch = sandbox.fetch;
+    sandbox.fetch = (url, init) => realFetch(url, init).then(r => {
+      if (!init || !init.method || init.method === 'GET') { sandbox.fetch = realFetch; throw new TypeError('Failed to fetch'); }
+      return r;
+    });
+    SB.CopilotJobs._poll();
+    await settle();
+    eq(SB.CopilotJobs.waiting(), 1, 'a poll whose response was lost leaves the job waiting');
+    SB.CopilotJobs._poll();
+    eq((await lostAsk).imagePrompt, 'Kept.', 'and the next poll still gets the answer, not "gone"');
+    await settle();
+
+    /* Cancel all while the POST is still on its way */
+    const inflight = SB.Prompts.raw('Write shot 4A.', S, 'sys');
+    SB.CopilotJobs._flush();
+    eq(SB.CopilotJobs.waiting(), 1, 'a job being sent counts as waiting, so the banner stays');
+    SB.CopilotJobs.cancelAll();
+    let ei = null;
+    await inflight.catch(e => { ei = e; });
+    eq(!!(ei && ei.cancelled), true, 'Cancel all reaches a job still being sent');
+    await settle();
+    eq(Object.keys(deps.store.rows).length, 0, 'and its server copy is withdrawn when the POST lands');
+    eq(SB.CopilotJobs.waiting(), 0, 'leaving nothing waiting');
 
     /* cancel */
     const c = SB.Prompts.raw('Write shot 2A.', S, 'sys');
@@ -4243,11 +4274,12 @@ console.log('\n— build a workplace: one building, many rooms —');
   ['reception', 'conference', 'walls', 'office', 'open', 'rooms'].forEach(function (k) {
     eq(W.TABLES[k].length, 6, k + ' has a face for every side of the d6');
   });
-  eq([W.WORD1.length, W.WORD2.length], [40, 40], 'company names from the doc\'s 40 × 40 megacorp words');
+  eq(new Set(W.WORD1).size === W.WORD1.length && W.WORD1.length === 39 && W.WORD2.length === 40, true,
+    'company names from the megacorp words, the doc\'s repeated "Axiom" listed once');
 
   const seq = function (vals) { let i = 0; return function () { return vals[i++ % vals.length]; }; };
   /* building 3 (mid-rise), fitout 2, style 2, accent 1, floor 1, ceiling 1, rooms d6 4 → 2, then the name */
-  const site = W.rollSite(seq([0.4, 0.2, 0.2, 0, 0, 0, 0.5, 0.475, 0.575]));
+  const site = W.rollSite(seq([0.4, 0.2, 0.2, 0, 0, 0, 0.5, 0.5, 0.575]));
   eq(site.company, 'Vantage Analytics', 'the company is word 1 + word 2');
   eq(site.dice, { building: 3, fitout: 2, style: 2, accent: 1, floor: 1, ceiling: 1, rooms: 4 }, 'a d6 per trait');
   const shared = W.sharedText(site);
@@ -4320,6 +4352,36 @@ console.log('\n— build a workplace: one building, many rooms —');
   const o = SB.Personas.add(q, { kind: 'place', name: 'Lobby', description: 'Marble.' });
   o.siteId = 'per_missing';
   eq(SB.Personas.describe(q, o), 'Marble.', 'a room whose reception is missing reads as its own text');
+
+  /* found by the bug sweep, 2026-12-01 */
+  const k = SB.Model.newProject();
+  const kit = W.build(k, W.rollSite(), { conference: 1, office: true, open: false });
+  const [kRec, kConf, kOff] = kit;
+  SB.Personas.setKind(k, kConf, 'thing');
+  eq(SB.Personas.describe(k, kConf).indexOf('Same building'), -1, 'a room turned into an object leaves the workplace');
+  eq(SB.Personas.describe(k, kConf).indexOf(kRec.site.shared) >= 0 && kConf.siteId === undefined, true,
+    'keeping the building in its own text');
+  const kShared = kRec.site.shared;
+  SB.Personas.setKind(k, kRec, 'person');
+  eq(!kRec.site && kRec.description.indexOf(kShared) >= 0, true, 'a reception turned into a person keeps the building as its text');
+  eq(kOff.siteId === undefined && kOff.description.indexOf(kShared) >= 0, true, 'and its rooms keep it too');
+  const stray = SB.Personas.add(k, { kind: 'person', name: 'Odd', description: 'x' });
+  stray.siteId = kRec.id;
+  eq(SB.Personas.describe(k, stray), 'x', 'a person never reads a building, however it got the link');
+
+  const d2 = SB.Model.newProject();
+  const s1 = { company: 'Arctec Dynamics', dice: { building: 2, fitout: 2, style: 2, accent: 1, floor: 1, ceiling: 1, rooms: 1 } };
+  const s2 = { company: 'Arctec Systems', dice: s1.dice };
+  W.build(d2, s1, { conference: 1 });
+  W.build(d2, s2, { conference: 1 });
+  W.build(d2, s2, { conference: 1 });
+  const names = SB.Personas.all(d2).map(function (x) { return x.name; });
+  eq(new Set(names).size, names.length, 'two companies sharing a first word never give two cards one name (' +
+    names.filter(function (n) { return /reception/.test(n); }).join(' / ') + ')');
+  eq(W.plan({ company: 'The Acme Group', dice: s1.dice }, { conference: 0, office: false, open: false })[0].name,
+    'Acme reception', 'an article is not a company\'s short name');
+  const empty = W.build(SB.Model.newProject(), s1, { conference: 0, office: false, open: false, shared: '' });
+  eq(empty[0].site.shared, '', 'a building box emptied before Build stays empty');
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed\n');

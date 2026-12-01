@@ -999,6 +999,11 @@
         SB.Personas.rollPerson = rollWas;
         t('a re-roll over a rolled person renames them again',
           askedR === 1 && per2.name === 'Zed Rerolled', askedR + ' / ' + per2.name);
+        var nmBox = rollCard.querySelector('.persona-name');
+        nmBox.value = 'Detective Kay';
+        nmBox.dispatchEvent(new Event('input'));
+        rollCard.querySelector('.roll-person').click();
+        t('a name typed over a rolled one is kept on the next roll', per2.name === 'Detective Kay', per2.name);
         per2.name = 'Technician';
         rollCard.querySelector('.persona-name').value = 'Technician';
         t('the roll never calls the writer', wrote === 0, wrote);
@@ -1036,6 +1041,7 @@
         t('the building as edited in the popover is what is stored',
           /brass doors/.test(wpMade[0].site.shared), wpMade[0].site.shared.slice(-40));
         t('the popover closes', !document.querySelector('.workplace-pop'), '');
+        t('Build shows the Locations tab', document.querySelector('.lib-tabs button.on').dataset.kind === 'place', '');
         t('and no writer was asked', wpWrote === 0, wpWrote);
         SB.Prompts.raw = rawWas;
 
@@ -1060,13 +1066,32 @@
         t('and marks the rooms as edited, so their prompts show as out of date',
           wpMade[1].updatedAt >= stampWas && wpMade[1].updatedAt > 0, wpMade[1].updatedAt);
 
+        t('a room card’s greyed building follows the reception as it is typed',
+          /steel doors/.test(roomCard.querySelector('.site-inherit-text').textContent), '');
+
         roomCard.querySelector('.site-inherit .mini.link').click();
         t('"edit the building" takes you to the reception’s building box',
           document.activeElement === document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"] .site-shared'),
           document.activeElement && document.activeElement.className);
         document.activeElement.blur();
 
-        t('Build shows the Locations tab', document.querySelector('.lib-tabs button.on').dataset.kind === 'place', '');
+        /* with the reception hidden by a search that only the room matches */
+        var srch = document.querySelector('.lib-search');
+        srch.value = wpMade[1].name;
+        srch.dispatchEvent(new Event('input'));
+        var hiddenHome = !document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"]');
+        document.querySelector('.lib-refs .persona[data-id="' + wpMade[1].id + '"] .site-inherit .mini.link').click();
+        t('"edit the building" still gets there when a search hides the reception',
+          hiddenHome && document.activeElement &&
+          document.activeElement === document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"] .site-shared'),
+          'hidden first: ' + hiddenHome);
+        document.activeElement.blur();
+
+        document.querySelector('.lib-refs .persona[data-id="' + wpMade[2].id + '"] .site-detach').click();
+        t('"detach" takes one room out, keeping the building in its own text',
+          wpMade[2].siteId === undefined && /steel doors/.test(wpMade[2].description) &&
+          !document.querySelector('.lib-refs .persona[data-id="' + wpMade[2].id + '"] .site-inherit'), '');
+
         P().personas = P().personas.slice(0, personasBefore);
         document.querySelector('.lib-tabs button[data-kind="all"]').click();
         SB.app.changed(true);

@@ -127,7 +127,7 @@
         const i = name.indexOf(t);
         if (i === 0) { e.rank = 0; out.push(e); }
         else if (i > 0) { e.rank = 1; out.push(e); }
-        else if ((per.description || '').toLowerCase().indexOf(t) >= 0) {
+        else if (SB.Personas.describe(p, per).toLowerCase().indexOf(t) >= 0) {
           /* matched on what it IS, not what it is called — say so, or it reads
              as the list offering something at random */
           e.rank = 2; e.sub = 'matches its description'; out.push(e);

@@ -266,12 +266,16 @@
    * building is written once and every room follows an edit to it. A subject
    * with neither reads exactly as it always has.
    */
+  /* Only a location belongs to a building. detach() is what a kind change
+     calls; checking the kind here as well means a card that slipped out of
+     being a location some other way never carries a building into a person's
+     or an object's prompt. */
   function siteOf(p, per) {
-    if (!per) return null;
+    if (!per || kindOf(per).id !== 'place') return null;
     if (per.site) return per;
     if (!per.siteId || !p) return null;
     const s = find(p, per.siteId);
-    return s && s.site ? s : null;
+    return s && s.site && kindOf(s).id === 'place' ? s : null;
   }
   function roomsOf(p, site) {
     return site ? all(p).filter(function (x) { return x.siteId === site.id; }) : [];
@@ -289,18 +293,53 @@
     return parts.filter(Boolean).join(' ');
   }
 
-  function remove(p, id) {
-    /* Deleting a reception must not take the building out of its rooms: the
-       shared text is written into each room before the link goes. */
-    const gone = find(p, id);
-    if (gone && gone.site) {
-      const shared = String(gone.site.shared || '').trim();
-      roomsOf(p, gone).forEach(function (room) {
-        room.description = [String(room.description || '').trim(), shared].filter(Boolean).join(' ');
+  /* Take a card out of its workplace without losing a word: the building is
+   * written into its own description first. A reception takes its rooms out
+   * with it (each keeps the building the same way); a room goes alone.
+   * Called on delete, on a kind change, and by the room card's "detach". */
+  function detach(p, per) {
+    if (!per) return;
+    const bake = function (x, shared) {
+      x.description = [String(x.description || '').trim(), shared].filter(Boolean).join(' ');
+      touch(x);
+    };
+    if (per.site) {
+      const shared = String(per.site.shared || '').trim();
+      all(p).filter(function (x) { return x.siteId === per.id; }).forEach(function (room) {
+        bake(room, shared);
         delete room.siteId;
-        touch(room);
       });
+      return;
     }
+    if (per.siteId) {
+      const s = find(p, per.siteId);
+      if (s && s.site) bake(per, String(s.site.shared || '').trim());
+      delete per.siteId;
+      touch(per);
+    }
+  }
+  /* A reception that stops being a location keeps the building in its own
+     text too — it no longer has a building box to show it in. */
+  function setKind(p, per, kind) {
+    if (per.kind === kind) return;
+    if (kind !== 'place' && (per.site || per.siteId)) {
+      if (per.site) {
+        const shared = String(per.site.shared || '').trim();
+        detach(p, per);
+        per.description = [String(per.description || '').trim(), shared].filter(Boolean).join(' ');
+        delete per.site;
+      } else {
+        detach(p, per);
+      }
+    }
+    per.kind = kind;
+    touch(per);
+  }
+
+  function remove(p, id) {
+    /* Deleting a reception must not take the building out of its rooms. */
+    const gone = find(p, id);
+    if (gone && gone.site) detach(p, gone);
     p.personas = all(p).filter(function (x) { return x.id !== id; });
     SB.Model.eachShot(p, function (sh) {
       sh.personaIds = (sh.personaIds || []).filter(function (x) { return x !== id; });
@@ -1257,7 +1296,7 @@
     enters: enters, setEnters: setEnters, toggleEnters: toggleEnters,
     presentAtOpen: presentAtOpen, arriving: arriving, ARRIVAL_RE: ARRIVAL_RE,
     readsAsArrival: readsAsArrival,
-    siteOf: siteOf, roomsOf: roomsOf, describe: describe,
+    siteOf: siteOf, roomsOf: roomsOf, describe: describe, detach: detach, setKind: setKind,
     touch: touch, editedAt: editedAt, staleFor: staleFor
   };
 

@@ -26,7 +26,7 @@
   const WORD1 = ['Axiom', 'Synth', 'Vector', 'Nexus', 'Apex', 'Stratos', 'Veridian', 'Omnex', 'Helix', 'Praxis',
     'Zenith', 'Solaris', 'Arctec', 'Myriad', 'Kronos', 'Hyperion', 'Echelon', 'Parallax', 'Tectum', 'Vantage',
     'Orion', 'Cipher', 'Quantum', 'Pragma', 'Veritas', 'Alliant', 'Centurion', 'Monolith', 'Astral', 'Crucible',
-    'Meridian', 'Axiom', 'Revenant', 'Seraph', 'Oberon', 'Trinova', 'Kestrel', 'Fulcrum', 'Archon', 'Hegemony'];
+    'Meridian', 'Revenant', 'Seraph', 'Oberon', 'Trinova', 'Kestrel', 'Fulcrum', 'Archon', 'Hegemony'];
   const WORD2 = ['Systems', 'Dynamics', 'Industries', 'Solutions', 'Technologies', 'Holdings', 'Capital',
     'Enterprises', 'Resources', 'Global', 'Ventures', 'Partners', 'Collective', 'Consolidated', 'Integrated',
     'International', 'Worldwide', 'Networks', 'Infrastructure', 'Logistics', 'Operations', 'Platforms',
@@ -188,7 +188,9 @@
   /* What Build makes, before it is made: one entry per card. */
   function plan(site, opts, rng) {
     opts = opts || {};
-    const short = site.company.split(' ')[0];
+    /* the first word that is not an article: "The Acme Group" is Acme, not The */
+    const words = site.company.split(/\s+/).filter(Boolean);
+    const short = words.filter(function (w) { return !/^(the|a|an)$/i.test(w); })[0] || words[0] || 'Office';
     const n = Math.max(0, Math.min(3, opts.conference == null ? TABLES.rooms[site.dice.rooms - 1] : opts.conference));
     const out = [{
       role: 'reception', name: short + ' reception',
@@ -213,7 +215,24 @@
      pressed — the user may have edited it in the popover. */
   function build(p, site, opts, rng) {
     const cards = plan(site, opts, rng);
-    const shared = String((opts && opts.shared) || sharedText(site)).trim();
+    /* An emptied box is an answer: only a building never shown is rolled. */
+    const shared = String(opts && opts.shared != null ? opts.shared : sharedText(site)).trim();
+    /* Names must not collide with anything already on the board — two
+       companies sharing a first word gave two "Arctec reception"s, and
+       @-mentions and "Same building as …" cannot tell those apart. First try
+       the full company name, then a number. */
+    const taken = {};
+    SB.Personas.all(p).forEach(function (x) { taken[String(x.name || '').toLowerCase()] = 1; });
+    const clash = function (list) {
+      return list.some(function (c) { return taken[c.name.toLowerCase()]; });
+    };
+    if (clash(cards)) {
+      const short = cards[0].name.replace(/ reception$/, '');
+      cards.forEach(function (c) { c.name = site.company + c.name.slice(short.length); });
+      for (let n = 2; clash(cards); n++) {
+        cards.forEach(function (c) { c.name = c.name.replace(/( \d+)?$/, ' ' + n); });
+      }
+    }
     const made = [];
     let home = null;
     cards.forEach(function (c) {

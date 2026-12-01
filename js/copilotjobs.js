@@ -92,10 +92,24 @@
   /* ---------------- the queue ---------------- */
 
   const collecting = [];     // asks not yet posted: { job, resolve, reject }
+  const sending = [];        // chunks whose POST has not come back: { items, cancelled }
   const waiting = {};        // job id → { resolve, reject, at }
   let collectTimer = null, pollTimer = null, failures = 0;
+  let polling = false, pollAgain = false;
 
   function waitingIds() { return Object.keys(waiting); }
+  function sendingCount() {
+    return sending.reduce(function (n, c) { return n + (c.cancelled ? 0 : c.items.length); }, 0);
+  }
+  function pending() { return waitingIds().length + collecting.length + sendingCount(); }
+
+  /* The server keeps a delivered answer for a while in case the response
+     carrying it was lost; once it is safely here, it is deleted. Best effort:
+     the server sweeps it anyway. */
+  function forget(ids) {
+    if (!ids.length) return;
+    call('DELETE', '/api/jobs?ids=' + ids.map(encodeURIComponent).join(',')).catch(function () { });
+  }
 
   function ask(text, schema, system, label) {
     if (!ready()) return Promise.reject(cerr(notReady()));
@@ -118,10 +132,19 @@
     const chunks = [];
     for (let i = 0; i < batch.length; i += 50) chunks.push(batch.slice(i, i + 50));
     chunks.forEach(function (chunk) {
+      /* Tracked while the POST is out, so the banner and "Cancel all" can see
+         these jobs — they were in neither list until the server answered. */
+      const s = { items: chunk, cancelled: false };
+      sending.push(s);
+      const done = function () { const i = sending.indexOf(s); if (i >= 0) sending.splice(i, 1); };
       call('POST', '/api/jobs', {
         jobs: chunk.map(function (x) { return Object.assign({ batch: stamp }, x.job); })
       }).then(function (r) {
+        done();
         const ids = (r && r.ids) || [];
+        /* cancelled while in flight: the callers were told already; the
+           server's copies go now, or Copilot would write them for nobody */
+        if (s.cancelled) { forget(ids.filter(Boolean)); paint(); return; }
         chunk.forEach(function (x, i) {
           if (!ids[i]) { x.reject(cerr('storyboarder-mcp did not take this job.')); return; }
           waiting[ids[i]] = { resolve: x.resolve, reject: x.reject, at: Date.now() };
@@ -129,7 +152,8 @@
         paint();
         schedule(true);
       }).catch(function (e) {
-        chunk.forEach(function (x) { x.reject(e); });
+        done();
+        if (!s.cancelled) chunk.forEach(function (x) { x.reject(e); });
         paint();
       });
     });
@@ -137,6 +161,10 @@
   }
 
   function schedule(soon) {
+    /* One poll at a time. A second one starting while the first was out (a
+       flush, the tab coming back) could cross it; with "soon" asked for, the
+       running poll schedules the next one quickly when it lands. */
+    if (polling) { if (soon) pollAgain = true; return; }
     if (pollTimer) clearTimeout(pollTimer);
     pollTimer = null;
     if (!waitingIds().length) return;
@@ -144,37 +172,47 @@
     pollTimer = setTimeout(poll, soon ? 1500 : (hidden ? POLL_HIDDEN : POLL_VISIBLE));
   }
 
+  function settle(r, collected) {
+    ((r && r.jobs) || []).forEach(function (j) {
+      const w = waiting[j.id];
+      if (!w) return;
+      if (j.status === 'done') {
+        delete waiting[j.id];
+        collected.push(j.id);
+        w.resolve(j.result || {});
+      } else if (j.status === 'failed') {
+        delete waiting[j.id];
+        collected.push(j.id);
+        w.reject(cerr('Copilot could not do this one: ' + (j.error || 'no reason given') + '.'));
+      } else if (j.status === 'gone') {
+        delete waiting[j.id];
+        w.reject(cerr('That Copilot job is gone from the server (cancelled, or older than a day).'));
+      }
+    });
+  }
+
   function poll() {
     pollTimer = null;
     const ids = waitingIds();
     if (!ids.length) return;
+    polling = true;
+    pollAgain = false;
     const chunks = [];
     for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+    const collected = [];
+    let failed = 0;
+    /* each chunk on its own: one failing no longer throws away what the
+       others brought back */
     Promise.all(chunks.map(function (c) {
-      return call('GET', '/api/jobs?ids=' + c.map(encodeURIComponent).join(','));
-    })).then(function (rs) {
-      failures = 0;
-      rs.forEach(function (r) {
-        ((r && r.jobs) || []).forEach(function (j) {
-          const w = waiting[j.id];
-          if (!w) return;
-          if (j.status === 'done') {
-            delete waiting[j.id];
-            w.resolve(j.result || {});
-          } else if (j.status === 'failed') {
-            delete waiting[j.id];
-            w.reject(cerr('Copilot could not do this one: ' + (j.error || 'no reason given') + '.'));
-          } else if (j.status === 'gone') {
-            delete waiting[j.id];
-            w.reject(cerr('That Copilot job is gone from the server (cancelled, or older than a day).'));
-          }
-        });
-      });
-    }).catch(function () {
-      failures++;        // keep trying: the jobs are safe on the server for a day
-    }).then(function () {
+      return call('GET', '/api/jobs?ids=' + c.map(encodeURIComponent).join(','))
+        .then(function (r) { settle(r, collected); })
+        .catch(function () { failed++; });
+    })).then(function () {
+      failures = failed ? failures + 1 : 0;   // keep trying: the jobs are safe on the server for a day
+      forget(collected);
+      polling = false;
       paint();
-      schedule(false);
+      schedule(pollAgain);
     });
   }
 
@@ -187,6 +225,12 @@
     if (ids.length) call('DELETE', '/api/jobs?ids=' + ids.map(encodeURIComponent).join(',')).catch(function () { });
     const e = function () { return cerr('Cancelled — Copilot was not asked.', { cancelled: true }); };
     pend.forEach(function (x) { x.reject(e()); });
+    /* still on their way to the server: told now, withdrawn when the POST lands */
+    sending.forEach(function (s) {
+      if (s.cancelled) return;
+      s.cancelled = true;
+      s.items.forEach(function (x) { x.reject(e()); });
+    });
     ids.forEach(function (id) { const w = waiting[id]; delete waiting[id]; w.reject(e()); });
     paint();
     schedule(false);
@@ -216,7 +260,7 @@
   let bar = null;
   function paint() {
     if (typeof document === 'undefined' || !document.body || !SB.el) return;
-    const n = waitingIds().length + collecting.length;
+    const n = pending();
     if (!n) { if (bar) { bar.remove(); bar = null; } return; }
     if (!bar) {
       bar = SB.el('div', 'copilot-bar');
@@ -256,7 +300,7 @@
     DEFAULT_URL: DEFAULT_URL, PHRASE: PHRASE,
     config: config, setConfig: setConfig, ready: ready, notReady: notReady,
     ask: ask, ping: ping, cancelAll: cancelAll,
-    waiting: function () { return waitingIds().length + collecting.length; },
+    waiting: pending,
     _poll: poll, _flush: flush
   };
 

@@ -572,7 +572,10 @@
     name.addEventListener('input', function () {
       per.name = name.value;
       SB.Personas.touch(per);
+      /* every room's text says "Same building as <this name>" */
+      if (per.site) SB.Personas.roomsOf(p, per).forEach(function (r) { SB.Personas.touch(r); });
       SB.Store.touch();
+      SB.Board.refreshPromptStale();
       /* Rows only — re-rendering this panel would rebuild the very input being
          typed into and drop focus after each keystroke. */
       SB.Board.refreshCastRows();
@@ -607,8 +610,8 @@
       sel.appendChild(o);
     });
     sel.onchange = function () {
-      per.kind = sel.value;
-      SB.Personas.touch(per);
+      /* out of a workplace if it stops being a location, building kept in its text */
+      SB.Personas.setKind(p, per, sel.value);
       SB.app.changed(true);
       renderRefs();
     };
@@ -672,7 +675,13 @@
         per.site.shared = sh.value;
         /* every room's prompt was written against the old building */
         SB.Personas.touch(per);
-        SB.Personas.roomsOf(p, per).forEach(function (r) { SB.Personas.touch(r); });
+        SB.Personas.roomsOf(p, per).forEach(function (r) {
+          SB.Personas.touch(r);
+          /* the rooms' greyed copies follow as you type, without a re-render
+             (which would take the caret out of this box) */
+          const copy = root && root.querySelector('.persona[data-id="' + r.id + '"] .site-inherit-text');
+          if (copy) copy.textContent = sh.value || '(the building has no description yet)';
+        });
         SB.Store.touch();
         SB.Board.refreshCastRows();
         SB.Board.refreshPromptStale();
@@ -681,14 +690,34 @@
     } else if (site) {
       const inh = SB.el('div', 'site-inherit');
       inh.appendChild(SB.el('div', 'site-inherit-text', site.site.shared || '(the building has no description yet)'));
+      const links = SB.el('div', 'site-inherit-links');
       const go = SB.el('button', 'mini link', 'edit the building in ' + (site.name || 'the reception'));
       go.onclick = function () {
-        const el = root && root.querySelector('.persona[data-id="' + site.id + '"] .site-shared');
+        const find = function () {
+          return root && root.querySelector('.persona[data-id="' + site.id + '"] .site-shared');
+        };
+        let el = find();
+        /* hidden by a search or a tab: clear them, then go */
+        if (!el) {
+          filter = 'all'; query = ''; if (searchEl) searchEl.value = '';
+          renderRefs();
+          el = find();
+        }
         if (!el) return;
         el.scrollIntoView({ block: 'center', behavior: 'smooth' });
         el.focus();
       };
-      inh.appendChild(go);
+      links.appendChild(go);
+      const off = SB.el('button', 'mini link site-detach', 'detach');
+      off.title = 'Take this room out of the workplace. The building is written into its own ' +
+        'description, so nothing is lost; it just stops following edits to the building.';
+      off.onclick = function () {
+        SB.Personas.detach(p, per);
+        SB.app.changed(true);
+        renderRefs();
+      };
+      links.appendChild(off);
+      inh.appendChild(links);
       fields.appendChild(SB.el('div', 'box-label', 'the building — from ' + (site.name || 'the reception')));
       fields.appendChild(inh);
     }
@@ -711,15 +740,18 @@
         if ((per.description || '').trim() &&
           !confirm('Replace this description with a rolled one?')) return;
         const r = SB.Personas.rollPerson();
-        /* The name comes with the roll only while it is nobody's choice: still
-           the placeholder, empty, or itself rolled. A typed name is kept. */
+        /* The name comes with the roll only while it is nobody's choice: empty,
+           the placeholder, or exactly the name the last roll gave. Anything
+           typed since — even over a rolled name — is kept. (Reading whether
+           the DESCRIPTION looked rolled renamed "Detective Kay" on a re-roll.) */
         const nm = (per.name || '').trim();
-        const renaming = r.name && (!nm || nm === 'New ' + kind.one || SB.Personas.looksRolled(per.description));
+        const renaming = r.name && (!nm || nm === 'New ' + kind.one || (per.rolledName && nm === per.rolledName));
         d.value = r.text;
         d.dispatchEvent(new Event('input'));
         if (renaming) {
           name.value = r.name;
           name.dispatchEvent(new Event('input'));
+          per.rolledName = r.name;
         }
         SB.toast('Rolled ' + (renaming ? r.name + ' — ' : '') + (r.sex === 'man' ? '♂' : '♀') +
           ' · age ' + r.dice.age + ' · origin ' + r.dice.origin +

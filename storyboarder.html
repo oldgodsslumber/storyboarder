@@ -739,6 +739,7 @@ button.linkish{
   font-size:11px;color:var(--fg-dim);display:flex;flex-direction:column;gap:3px;align-items:flex-start;
 }
 .site-inherit-text{max-height:6.5em;overflow:auto;white-space:pre-wrap}
+.site-inherit-links{display:flex;gap:10px;flex-wrap:wrap}
 .workplace-pop{width:360px}
 .workplace-pop .wp-val{flex:1;font-size:11.5px}
 .workplace-pop .pp-row input[type=text]{flex:1}
@@ -1602,7 +1603,7 @@ body.stock-dragging .frame{outline:1px dashed color-mix(in srgb, var(--accent) 5
 </style>
 </head>
 <body>
-<script>window.SB_BUILD = "2026-12-01 23:19 · 36f8511+";</script>
+<script>window.SB_BUILD = "2026-12-01 23:32 · 75db34f+";</script>
 
 <div id="app">
 
@@ -3689,10 +3690,24 @@ window.SB = window.SB || {};
   /* ---------------- the queue ---------------- */
 
   const collecting = [];     // asks not yet posted: { job, resolve, reject }
+  const sending = [];        // chunks whose POST has not come back: { items, cancelled }
   const waiting = {};        // job id → { resolve, reject, at }
   let collectTimer = null, pollTimer = null, failures = 0;
+  let polling = false, pollAgain = false;
 
   function waitingIds() { return Object.keys(waiting); }
+  function sendingCount() {
+    return sending.reduce(function (n, c) { return n + (c.cancelled ? 0 : c.items.length); }, 0);
+  }
+  function pending() { return waitingIds().length + collecting.length + sendingCount(); }
+
+  /* The server keeps a delivered answer for a while in case the response
+     carrying it was lost; once it is safely here, it is deleted. Best effort:
+     the server sweeps it anyway. */
+  function forget(ids) {
+    if (!ids.length) return;
+    call('DELETE', '/api/jobs?ids=' + ids.map(encodeURIComponent).join(',')).catch(function () { });
+  }
 
   function ask(text, schema, system, label) {
     if (!ready()) return Promise.reject(cerr(notReady()));
@@ -3715,10 +3730,19 @@ window.SB = window.SB || {};
     const chunks = [];
     for (let i = 0; i < batch.length; i += 50) chunks.push(batch.slice(i, i + 50));
     chunks.forEach(function (chunk) {
+      /* Tracked while the POST is out, so the banner and "Cancel all" can see
+         these jobs — they were in neither list until the server answered. */
+      const s = { items: chunk, cancelled: false };
+      sending.push(s);
+      const done = function () { const i = sending.indexOf(s); if (i >= 0) sending.splice(i, 1); };
       call('POST', '/api/jobs', {
         jobs: chunk.map(function (x) { return Object.assign({ batch: stamp }, x.job); })
       }).then(function (r) {
+        done();
         const ids = (r && r.ids) || [];
+        /* cancelled while in flight: the callers were told already; the
+           server's copies go now, or Copilot would write them for nobody */
+        if (s.cancelled) { forget(ids.filter(Boolean)); paint(); return; }
         chunk.forEach(function (x, i) {
           if (!ids[i]) { x.reject(cerr('storyboarder-mcp did not take this job.')); return; }
           waiting[ids[i]] = { resolve: x.resolve, reject: x.reject, at: Date.now() };
@@ -3726,7 +3750,8 @@ window.SB = window.SB || {};
         paint();
         schedule(true);
       }).catch(function (e) {
-        chunk.forEach(function (x) { x.reject(e); });
+        done();
+        if (!s.cancelled) chunk.forEach(function (x) { x.reject(e); });
         paint();
       });
     });
@@ -3734,6 +3759,10 @@ window.SB = window.SB || {};
   }
 
   function schedule(soon) {
+    /* One poll at a time. A second one starting while the first was out (a
+       flush, the tab coming back) could cross it; with "soon" asked for, the
+       running poll schedules the next one quickly when it lands. */
+    if (polling) { if (soon) pollAgain = true; return; }
     if (pollTimer) clearTimeout(pollTimer);
     pollTimer = null;
     if (!waitingIds().length) return;
@@ -3741,37 +3770,47 @@ window.SB = window.SB || {};
     pollTimer = setTimeout(poll, soon ? 1500 : (hidden ? POLL_HIDDEN : POLL_VISIBLE));
   }
 
+  function settle(r, collected) {
+    ((r && r.jobs) || []).forEach(function (j) {
+      const w = waiting[j.id];
+      if (!w) return;
+      if (j.status === 'done') {
+        delete waiting[j.id];
+        collected.push(j.id);
+        w.resolve(j.result || {});
+      } else if (j.status === 'failed') {
+        delete waiting[j.id];
+        collected.push(j.id);
+        w.reject(cerr('Copilot could not do this one: ' + (j.error || 'no reason given') + '.'));
+      } else if (j.status === 'gone') {
+        delete waiting[j.id];
+        w.reject(cerr('That Copilot job is gone from the server (cancelled, or older than a day).'));
+      }
+    });
+  }
+
   function poll() {
     pollTimer = null;
     const ids = waitingIds();
     if (!ids.length) return;
+    polling = true;
+    pollAgain = false;
     const chunks = [];
     for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+    const collected = [];
+    let failed = 0;
+    /* each chunk on its own: one failing no longer throws away what the
+       others brought back */
     Promise.all(chunks.map(function (c) {
-      return call('GET', '/api/jobs?ids=' + c.map(encodeURIComponent).join(','));
-    })).then(function (rs) {
-      failures = 0;
-      rs.forEach(function (r) {
-        ((r && r.jobs) || []).forEach(function (j) {
-          const w = waiting[j.id];
-          if (!w) return;
-          if (j.status === 'done') {
-            delete waiting[j.id];
-            w.resolve(j.result || {});
-          } else if (j.status === 'failed') {
-            delete waiting[j.id];
-            w.reject(cerr('Copilot could not do this one: ' + (j.error || 'no reason given') + '.'));
-          } else if (j.status === 'gone') {
-            delete waiting[j.id];
-            w.reject(cerr('That Copilot job is gone from the server (cancelled, or older than a day).'));
-          }
-        });
-      });
-    }).catch(function () {
-      failures++;        // keep trying: the jobs are safe on the server for a day
-    }).then(function () {
+      return call('GET', '/api/jobs?ids=' + c.map(encodeURIComponent).join(','))
+        .then(function (r) { settle(r, collected); })
+        .catch(function () { failed++; });
+    })).then(function () {
+      failures = failed ? failures + 1 : 0;   // keep trying: the jobs are safe on the server for a day
+      forget(collected);
+      polling = false;
       paint();
-      schedule(false);
+      schedule(pollAgain);
     });
   }
 
@@ -3784,6 +3823,12 @@ window.SB = window.SB || {};
     if (ids.length) call('DELETE', '/api/jobs?ids=' + ids.map(encodeURIComponent).join(',')).catch(function () { });
     const e = function () { return cerr('Cancelled — Copilot was not asked.', { cancelled: true }); };
     pend.forEach(function (x) { x.reject(e()); });
+    /* still on their way to the server: told now, withdrawn when the POST lands */
+    sending.forEach(function (s) {
+      if (s.cancelled) return;
+      s.cancelled = true;
+      s.items.forEach(function (x) { x.reject(e()); });
+    });
     ids.forEach(function (id) { const w = waiting[id]; delete waiting[id]; w.reject(e()); });
     paint();
     schedule(false);
@@ -3813,7 +3858,7 @@ window.SB = window.SB || {};
   let bar = null;
   function paint() {
     if (typeof document === 'undefined' || !document.body || !SB.el) return;
-    const n = waitingIds().length + collecting.length;
+    const n = pending();
     if (!n) { if (bar) { bar.remove(); bar = null; } return; }
     if (!bar) {
       bar = SB.el('div', 'copilot-bar');
@@ -3853,7 +3898,7 @@ window.SB = window.SB || {};
     DEFAULT_URL: DEFAULT_URL, PHRASE: PHRASE,
     config: config, setConfig: setConfig, ready: ready, notReady: notReady,
     ask: ask, ping: ping, cancelAll: cancelAll,
-    waiting: function () { return waitingIds().length + collecting.length; },
+    waiting: pending,
     _poll: poll, _flush: flush
   };
 
@@ -11451,12 +11496,16 @@ window.SB = window.SB || {};
    * building is written once and every room follows an edit to it. A subject
    * with neither reads exactly as it always has.
    */
+  /* Only a location belongs to a building. detach() is what a kind change
+     calls; checking the kind here as well means a card that slipped out of
+     being a location some other way never carries a building into a person's
+     or an object's prompt. */
   function siteOf(p, per) {
-    if (!per) return null;
+    if (!per || kindOf(per).id !== 'place') return null;
     if (per.site) return per;
     if (!per.siteId || !p) return null;
     const s = find(p, per.siteId);
-    return s && s.site ? s : null;
+    return s && s.site && kindOf(s).id === 'place' ? s : null;
   }
   function roomsOf(p, site) {
     return site ? all(p).filter(function (x) { return x.siteId === site.id; }) : [];
@@ -11474,18 +11523,53 @@ window.SB = window.SB || {};
     return parts.filter(Boolean).join(' ');
   }
 
-  function remove(p, id) {
-    /* Deleting a reception must not take the building out of its rooms: the
-       shared text is written into each room before the link goes. */
-    const gone = find(p, id);
-    if (gone && gone.site) {
-      const shared = String(gone.site.shared || '').trim();
-      roomsOf(p, gone).forEach(function (room) {
-        room.description = [String(room.description || '').trim(), shared].filter(Boolean).join(' ');
+  /* Take a card out of its workplace without losing a word: the building is
+   * written into its own description first. A reception takes its rooms out
+   * with it (each keeps the building the same way); a room goes alone.
+   * Called on delete, on a kind change, and by the room card's "detach". */
+  function detach(p, per) {
+    if (!per) return;
+    const bake = function (x, shared) {
+      x.description = [String(x.description || '').trim(), shared].filter(Boolean).join(' ');
+      touch(x);
+    };
+    if (per.site) {
+      const shared = String(per.site.shared || '').trim();
+      all(p).filter(function (x) { return x.siteId === per.id; }).forEach(function (room) {
+        bake(room, shared);
         delete room.siteId;
-        touch(room);
       });
+      return;
     }
+    if (per.siteId) {
+      const s = find(p, per.siteId);
+      if (s && s.site) bake(per, String(s.site.shared || '').trim());
+      delete per.siteId;
+      touch(per);
+    }
+  }
+  /* A reception that stops being a location keeps the building in its own
+     text too — it no longer has a building box to show it in. */
+  function setKind(p, per, kind) {
+    if (per.kind === kind) return;
+    if (kind !== 'place' && (per.site || per.siteId)) {
+      if (per.site) {
+        const shared = String(per.site.shared || '').trim();
+        detach(p, per);
+        per.description = [String(per.description || '').trim(), shared].filter(Boolean).join(' ');
+        delete per.site;
+      } else {
+        detach(p, per);
+      }
+    }
+    per.kind = kind;
+    touch(per);
+  }
+
+  function remove(p, id) {
+    /* Deleting a reception must not take the building out of its rooms. */
+    const gone = find(p, id);
+    if (gone && gone.site) detach(p, gone);
     p.personas = all(p).filter(function (x) { return x.id !== id; });
     SB.Model.eachShot(p, function (sh) {
       sh.personaIds = (sh.personaIds || []).filter(function (x) { return x !== id; });
@@ -12442,7 +12526,7 @@ window.SB = window.SB || {};
     enters: enters, setEnters: setEnters, toggleEnters: toggleEnters,
     presentAtOpen: presentAtOpen, arriving: arriving, ARRIVAL_RE: ARRIVAL_RE,
     readsAsArrival: readsAsArrival,
-    siteOf: siteOf, roomsOf: roomsOf, describe: describe,
+    siteOf: siteOf, roomsOf: roomsOf, describe: describe, detach: detach, setKind: setKind,
     touch: touch, editedAt: editedAt, staleFor: staleFor
   };
 
@@ -12479,7 +12563,7 @@ window.SB = window.SB || {};
   const WORD1 = ['Axiom', 'Synth', 'Vector', 'Nexus', 'Apex', 'Stratos', 'Veridian', 'Omnex', 'Helix', 'Praxis',
     'Zenith', 'Solaris', 'Arctec', 'Myriad', 'Kronos', 'Hyperion', 'Echelon', 'Parallax', 'Tectum', 'Vantage',
     'Orion', 'Cipher', 'Quantum', 'Pragma', 'Veritas', 'Alliant', 'Centurion', 'Monolith', 'Astral', 'Crucible',
-    'Meridian', 'Axiom', 'Revenant', 'Seraph', 'Oberon', 'Trinova', 'Kestrel', 'Fulcrum', 'Archon', 'Hegemony'];
+    'Meridian', 'Revenant', 'Seraph', 'Oberon', 'Trinova', 'Kestrel', 'Fulcrum', 'Archon', 'Hegemony'];
   const WORD2 = ['Systems', 'Dynamics', 'Industries', 'Solutions', 'Technologies', 'Holdings', 'Capital',
     'Enterprises', 'Resources', 'Global', 'Ventures', 'Partners', 'Collective', 'Consolidated', 'Integrated',
     'International', 'Worldwide', 'Networks', 'Infrastructure', 'Logistics', 'Operations', 'Platforms',
@@ -12641,7 +12725,9 @@ window.SB = window.SB || {};
   /* What Build makes, before it is made: one entry per card. */
   function plan(site, opts, rng) {
     opts = opts || {};
-    const short = site.company.split(' ')[0];
+    /* the first word that is not an article: "The Acme Group" is Acme, not The */
+    const words = site.company.split(/\s+/).filter(Boolean);
+    const short = words.filter(function (w) { return !/^(the|a|an)$/i.test(w); })[0] || words[0] || 'Office';
     const n = Math.max(0, Math.min(3, opts.conference == null ? TABLES.rooms[site.dice.rooms - 1] : opts.conference));
     const out = [{
       role: 'reception', name: short + ' reception',
@@ -12666,7 +12752,24 @@ window.SB = window.SB || {};
      pressed — the user may have edited it in the popover. */
   function build(p, site, opts, rng) {
     const cards = plan(site, opts, rng);
-    const shared = String((opts && opts.shared) || sharedText(site)).trim();
+    /* An emptied box is an answer: only a building never shown is rolled. */
+    const shared = String(opts && opts.shared != null ? opts.shared : sharedText(site)).trim();
+    /* Names must not collide with anything already on the board — two
+       companies sharing a first word gave two "Arctec reception"s, and
+       @-mentions and "Same building as …" cannot tell those apart. First try
+       the full company name, then a number. */
+    const taken = {};
+    SB.Personas.all(p).forEach(function (x) { taken[String(x.name || '').toLowerCase()] = 1; });
+    const clash = function (list) {
+      return list.some(function (c) { return taken[c.name.toLowerCase()]; });
+    };
+    if (clash(cards)) {
+      const short = cards[0].name.replace(/ reception$/, '');
+      cards.forEach(function (c) { c.name = site.company + c.name.slice(short.length); });
+      for (let n = 2; clash(cards); n++) {
+        cards.forEach(function (c) { c.name = c.name.replace(/( \d+)?$/, ' ' + n); });
+      }
+    }
     const made = [];
     let home = null;
     cards.forEach(function (c) {
@@ -26669,7 +26772,10 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     name.addEventListener('input', function () {
       per.name = name.value;
       SB.Personas.touch(per);
+      /* every room's text says "Same building as <this name>" */
+      if (per.site) SB.Personas.roomsOf(p, per).forEach(function (r) { SB.Personas.touch(r); });
       SB.Store.touch();
+      SB.Board.refreshPromptStale();
       /* Rows only — re-rendering this panel would rebuild the very input being
          typed into and drop focus after each keystroke. */
       SB.Board.refreshCastRows();
@@ -26704,8 +26810,8 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
       sel.appendChild(o);
     });
     sel.onchange = function () {
-      per.kind = sel.value;
-      SB.Personas.touch(per);
+      /* out of a workplace if it stops being a location, building kept in its text */
+      SB.Personas.setKind(p, per, sel.value);
       SB.app.changed(true);
       renderRefs();
     };
@@ -26769,7 +26875,13 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
         per.site.shared = sh.value;
         /* every room's prompt was written against the old building */
         SB.Personas.touch(per);
-        SB.Personas.roomsOf(p, per).forEach(function (r) { SB.Personas.touch(r); });
+        SB.Personas.roomsOf(p, per).forEach(function (r) {
+          SB.Personas.touch(r);
+          /* the rooms' greyed copies follow as you type, without a re-render
+             (which would take the caret out of this box) */
+          const copy = root && root.querySelector('.persona[data-id="' + r.id + '"] .site-inherit-text');
+          if (copy) copy.textContent = sh.value || '(the building has no description yet)';
+        });
         SB.Store.touch();
         SB.Board.refreshCastRows();
         SB.Board.refreshPromptStale();
@@ -26778,14 +26890,34 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     } else if (site) {
       const inh = SB.el('div', 'site-inherit');
       inh.appendChild(SB.el('div', 'site-inherit-text', site.site.shared || '(the building has no description yet)'));
+      const links = SB.el('div', 'site-inherit-links');
       const go = SB.el('button', 'mini link', 'edit the building in ' + (site.name || 'the reception'));
       go.onclick = function () {
-        const el = root && root.querySelector('.persona[data-id="' + site.id + '"] .site-shared');
+        const find = function () {
+          return root && root.querySelector('.persona[data-id="' + site.id + '"] .site-shared');
+        };
+        let el = find();
+        /* hidden by a search or a tab: clear them, then go */
+        if (!el) {
+          filter = 'all'; query = ''; if (searchEl) searchEl.value = '';
+          renderRefs();
+          el = find();
+        }
         if (!el) return;
         el.scrollIntoView({ block: 'center', behavior: 'smooth' });
         el.focus();
       };
-      inh.appendChild(go);
+      links.appendChild(go);
+      const off = SB.el('button', 'mini link site-detach', 'detach');
+      off.title = 'Take this room out of the workplace. The building is written into its own ' +
+        'description, so nothing is lost; it just stops following edits to the building.';
+      off.onclick = function () {
+        SB.Personas.detach(p, per);
+        SB.app.changed(true);
+        renderRefs();
+      };
+      links.appendChild(off);
+      inh.appendChild(links);
       fields.appendChild(SB.el('div', 'box-label', 'the building — from ' + (site.name || 'the reception')));
       fields.appendChild(inh);
     }
@@ -26808,15 +26940,18 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
         if ((per.description || '').trim() &&
           !confirm('Replace this description with a rolled one?')) return;
         const r = SB.Personas.rollPerson();
-        /* The name comes with the roll only while it is nobody's choice: still
-           the placeholder, empty, or itself rolled. A typed name is kept. */
+        /* The name comes with the roll only while it is nobody's choice: empty,
+           the placeholder, or exactly the name the last roll gave. Anything
+           typed since — even over a rolled name — is kept. (Reading whether
+           the DESCRIPTION looked rolled renamed "Detective Kay" on a re-roll.) */
         const nm = (per.name || '').trim();
-        const renaming = r.name && (!nm || nm === 'New ' + kind.one || SB.Personas.looksRolled(per.description));
+        const renaming = r.name && (!nm || nm === 'New ' + kind.one || (per.rolledName && nm === per.rolledName));
         d.value = r.text;
         d.dispatchEvent(new Event('input'));
         if (renaming) {
           name.value = r.name;
           name.dispatchEvent(new Event('input'));
+          per.rolledName = r.name;
         }
         SB.toast('Rolled ' + (renaming ? r.name + ' — ' : '') + (r.sex === 'man' ? '♂' : '♀') +
           ' · age ' + r.dice.age + ' · origin ' + r.dice.origin +
@@ -28104,7 +28239,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
         const i = name.indexOf(t);
         if (i === 0) { e.rank = 0; out.push(e); }
         else if (i > 0) { e.rank = 1; out.push(e); }
-        else if ((per.description || '').toLowerCase().indexOf(t) >= 0) {
+        else if (SB.Personas.describe(p, per).toLowerCase().indexOf(t) >= 0) {
           /* matched on what it IS, not what it is called — say so, or it reads
              as the list offering something at random */
           e.rank = 2; e.sub = 'matches its description'; out.push(e);
