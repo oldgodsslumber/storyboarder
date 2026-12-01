@@ -1108,7 +1108,58 @@
     });
   }
 
+  /* ---- Roll a person ----
+   *
+   * Dice, not a model: a d6 per trait, the middle faces heavy, so most rolls
+   * land on the everyday person — late 20s to early 30s, middle income,
+   * ordinary looks. It is a starting line for the description; the writer only
+   * ever sees it later, when "write it for me" turns it into a reference prompt.
+   *
+   * Wealth and looks are written as what a camera can see (clothes, faces),
+   * because an image model cannot draw "middle income". A 6 on looks is still a
+   * real person — the reference brief asks for no model looks, and this must
+   * not argue with it. Ethnicity is weighted roughly to the US population.
+   */
+  const ROLL = {
+    sex: ['man', 'man', 'man', 'woman', 'woman', 'woman'],
+    age: [[18, 24], [27, 33], [27, 33], [27, 33], [27, 33], [40, 65]],
+    ethnicity: ['white', 'white', 'white', 'latino', 'black', 'asian'],
+    wealth: ['struggling', 'middle', 'middle', 'middle', 'middle', 'wealthy'],
+    looks: ['plain', 'average', 'average', 'average', 'average', 'striking']
+  };
+  const ROLL_WORDS = {
+    white: { man: 'White', woman: 'White' },
+    latino: { man: 'Latino', woman: 'Latina' },
+    black: { man: 'Black', woman: 'Black' },
+    asian: { man: 'Asian', woman: 'Asian' },
+    struggling: 'Money is tight: worn, practical, slightly faded clothes that do not quite match.',
+    middle: 'Middle income: clean, ordinary everyday clothes, mid-range, nothing designer.',
+    wealthy: 'Well off: tailored, expensive-looking clothes in quality fabrics, well kept.',
+    plain: 'Plain, unremarkable features.',
+    average: 'Ordinary, pleasant everyday looks.',
+    striking: 'Noticeably good-looking, but a real person, not a model.'
+  };
+
+  /* rng is Math.random unless a test hands in its own. */
+  function d6(rng) {
+    return Math.min(6, 1 + Math.floor((rng || Math.random)() * 6));
+  }
+
+  function rollPerson(rng) {
+    const dice = { sex: d6(rng), age: d6(rng), ethnicity: d6(rng), wealth: d6(rng), looks: d6(rng) };
+    const sex = ROLL.sex[dice.sex - 1];
+    const band = ROLL.age[dice.age - 1];
+    const age = band[0] + Math.min(band[1] - band[0], Math.floor((rng || Math.random)() * (band[1] - band[0] + 1)));
+    const eth = ROLL.ethnicity[dice.ethnicity - 1];
+    const wealth = ROLL.wealth[dice.wealth - 1];
+    const looks = ROLL.looks[dice.looks - 1];
+    const text = (sex === 'man' ? 'Man' : 'Woman') + ', ' + age + ', ' + ROLL_WORDS[eth][sex] + '. ' +
+      ROLL_WORDS[wealth] + ' ' + ROLL_WORDS[looks];
+    return { dice: dice, sex: sex, age: age, ethnicity: eth, wealth: wealth, looks: looks, text: text };
+  }
+
   SB.Personas = {
+    ROLL: ROLL, rollPerson: rollPerson,
     REF_TEMPLATES: REF_TEMPLATES,
     DEFAULT_REF_TEMPLATE: DEFAULT_REF_TEMPLATE,
     KINDS: KINDS, kindOf: kindOf, ofKind: ofKind, IMAGE_ADVICE: IMAGE_ADVICE,

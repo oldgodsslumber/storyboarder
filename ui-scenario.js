@@ -955,6 +955,42 @@
         document.querySelectorAll('.lib-refs .persona.kind-place').length === 1 &&
         document.querySelectorAll('.lib-refs .persona.kind-thing').length === 1, '');
 
+      // roll a person: dice on Person cards only, never a writer call
+      {
+        t('every person card offers a roll',
+          document.querySelectorAll('.lib-refs .persona.kind-person .roll-person').length ===
+          document.querySelectorAll('.lib-refs .persona.kind-person').length, '');
+        t('places and objects do not',
+          !document.querySelector('.lib-refs .persona.kind-place .roll-person') &&
+          !document.querySelector('.lib-refs .persona.kind-thing .roll-person'), '');
+        var rollCard = document.querySelector('.lib-refs .persona[data-id="' + per2.id + '"]');
+        var rollBox = rollCard.querySelector('textarea');
+        var confirmWasR = window.confirm, askedR = 0;
+        var askWas = SB.Prompts.raw, wrote = 0;
+        SB.Prompts.raw = function () { wrote++; return askWas.apply(this, arguments); };
+        window.confirm = function () { askedR++; return false; };
+        rollCard.querySelector('.roll-person').click();
+        t('a description already written is asked about, and kept on no',
+          askedR === 1 && per2.description === 'Navy work shirt.' && rollBox.value === 'Navy work shirt.',
+          askedR + ' / ' + per2.description);
+        window.confirm = function () { askedR++; return true; };
+        rollCard.querySelector('.roll-person').click();
+        t('on yes the rolled person replaces it, in the box and on the subject',
+          /^(Man|Woman), \d+, /.test(per2.description) && rollBox.value === per2.description,
+          per2.description);
+        per2.description = '';
+        rollBox.value = '';
+        askedR = 0;
+        rollCard.querySelector('.roll-person').click();
+        t('an empty description is filled without asking', askedR === 0 && /^(Man|Woman), /.test(per2.description),
+          askedR + ' / ' + per2.description);
+        t('the roll never calls the writer', wrote === 0, wrote);
+        SB.Prompts.raw = askWas;
+        window.confirm = confirmWasR;
+        per2.description = 'Navy work shirt.';
+        rollBox.value = per2.description;
+      }
+
       // scenes live on the board now — the library holds subjects only
       t('the library carries no scene organizer',
         !document.querySelector('.lib-scenes'), '');

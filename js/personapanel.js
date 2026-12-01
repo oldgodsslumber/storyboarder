@@ -502,8 +502,29 @@
     wrap.appendChild(body);
 
     /* ---- description ---- */
-    fields.appendChild(SB.el('div', 'box-label', kind.descLabel));
+    const descLabel = SB.el('div', 'box-label', kind.descLabel);
+    fields.appendChild(descLabel);
     const d = document.createElement('textarea');
+    /* Dice, no writer call: instant, and it works while Copilot is a mailbox
+       away. The line it writes is a start — edit it, or let "write it for me"
+       build the reference prompt from it. */
+    if (kind.id === 'person') {
+      const acts = SB.el('span', 'lbl-actions');
+      const roll = SB.el('button', 'roll-person', '🎲 roll a person');
+      roll.title = 'Roll a d6 each for sex, age, ethnicity, wealth and looks — weighted to the everyday ' +
+        'person — and write the result as the description';
+      roll.onclick = function () {
+        if ((per.description || '').trim() &&
+          !confirm('Replace this description with a rolled one?')) return;
+        const r = SB.Personas.rollPerson();
+        d.value = r.text;
+        d.dispatchEvent(new Event('input'));
+        SB.toast('Rolled ' + (r.sex === 'man' ? '♂' : '♀') + ' · age ' + r.dice.age +
+          ' · ethnicity ' + r.dice.ethnicity + ' · wealth ' + r.dice.wealth + ' · looks ' + r.dice.looks);
+      };
+      acts.appendChild(roll);
+      descLabel.appendChild(acts);
+    }
     d.className = 'persona-text';
     d.rows = 3;
     d.value = per.description || '';

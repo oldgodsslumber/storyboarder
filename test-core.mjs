@@ -4183,5 +4183,37 @@ console.log('\n— Microsoft 365 Copilot as the writer (storyboarder-mcp) —');
   }
 }
 
+console.log('\n— roll a person: dice, weighted to the everyday —');
+{
+  const R = SB.Personas.ROLL;
+  ['sex', 'age', 'ethnicity', 'wealth', 'looks'].forEach(function (k) {
+    eq(R[k].length, 6, k + ' has a face for every side of the d6');
+  });
+  /* fixed dice: each value v makes d6 = floor(v*6)+1 */
+  const seq = function (vals) { let i = 0; return function () { return vals[i++ % vals.length]; }; };
+  let r = SB.Personas.rollPerson(seq([0.7, 0.3, 0.6, 0.4, 0.5, 0]));
+  eq(r.dice, { sex: 5, age: 2, ethnicity: 4, wealth: 3, looks: 4 }, 'one d6 per trait, in order');
+  eq(r.text, 'Woman, 27, Latina. Middle income: clean, ordinary everyday clothes, mid-range, nothing designer. ' +
+    'Ordinary, pleasant everyday looks.', 'the description reads as a person, not as dice');
+  r = SB.Personas.rollPerson(seq([0, 0.99, 0.99, 0.99, 0, 0.9999]));
+  eq([r.sex, r.age, r.ethnicity, r.wealth, r.looks], ['man', 65, 'asian', 'wealthy', 'plain'],
+    'the edge faces and the top of an age band are reachable');
+  eq(/not a model/.test(SB.Personas.rollPerson(seq([0, 0, 0, 0, 0.99, 0])).text), true,
+    'a 6 on looks is still a real person');
+
+  const n = 6000, c = { mid: 0, middle: 0, average: 0, man: 0 };
+  for (let i = 0; i < n; i++) {
+    const x = SB.Personas.rollPerson();
+    if (x.age >= 27 && x.age <= 33) c.mid++;
+    if (x.wealth === 'middle') c.middle++;
+    if (x.looks === 'average') c.average++;
+    if (x.sex === 'man') c.man++;
+  }
+  eq(c.mid / n > 0.6, true, 'most rolls are late 20s / early 30s (' + (c.mid / n).toFixed(2) + ')');
+  eq(c.middle / n > 0.6, true, 'most rolls are middle income (' + (c.middle / n).toFixed(2) + ')');
+  eq(c.average / n > 0.6, true, 'most rolls are ordinary looking (' + (c.average / n).toFixed(2) + ')');
+  eq(Math.abs(c.man / n - 0.5) < 0.04, true, 'men and women come up evenly (' + (c.man / n).toFixed(2) + ')');
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed\n');
 process.exit(fail ? 1 : 0);
