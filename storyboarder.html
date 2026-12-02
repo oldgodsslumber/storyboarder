@@ -741,7 +741,7 @@ button.linkish{
 .site-inherit-text{max-height:6.5em;overflow:auto;white-space:pre-wrap}
 .site-inherit-links{display:flex;gap:10px;flex-wrap:wrap}
 .workplace-pop{width:360px}
-.workplace-pop .wp-val{flex:1;font-size:11.5px}
+.workplace-pop .wp-val{flex:1;min-width:0;font-size:11.5px}
 .workplace-pop .pp-row input[type=text]{flex:1}
 .workplace-pop .wp-counts{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin:2px 0 8px}
 .workplace-pop .wp-count-row{display:flex;align-items:center;gap:6px;color:var(--fg);font-size:11px}
@@ -1610,7 +1610,7 @@ body.stock-dragging .frame{outline:1px dashed color-mix(in srgb, var(--accent) 5
 </style>
 </head>
 <body>
-<script>window.SB_BUILD = "2026-12-02 19:24 · a50180e+";</script>
+<script>window.SB_BUILD = "2026-12-02 19:30 · e1f2533+";</script>
 
 <div id="app">
 
@@ -12875,7 +12875,48 @@ window.SB = window.SB || {};
   function reroll(site, trait, rng) {
     if (trait === 'company') site.company = company(rng);
     else site.dice[trait] = d6(rng);
+    if (trait === 'accent') delete site.accent;
     return site;
+  }
+
+  /* Set a trait by hand: `face` is a die face, 1–6. */
+  function setTrait(site, trait, face) {
+    site.dice[trait] = Math.max(1, Math.min(6, face | 0));
+    if (trait === 'accent') delete site.accent;
+    return site;
+  }
+
+  /* The distinct choices for a trait, in table order — a table repeats a face
+     to weight it, and a list should name it once. [{ face, label }] */
+  function choices(trait) {
+    const seen = {};
+    const out = [];
+    TABLES[trait].forEach(function (f, i) {
+      if (seen[f.label]) return;
+      seen[f.label] = 1;
+      out.push({ face: i + 1, label: f.label });
+    });
+    return out;
+  }
+  /* the face a choice list shows for the die as rolled: the first with its label */
+  function faceOf(trait, dice) {
+    const lab = pickOf(trait, dice).label;
+    return choices(trait).filter(function (c) { return c.label === lab; })[0].face;
+  }
+
+  /* A typed accent colour ("sage green", "Pantone 2945") wins over the die. One
+     of the list's own names is the die again, so it re-rolls like one. */
+  function setAccent(site, text) {
+    const t = String(text || '').trim();
+    const hit = TABLES.accent.map(function (f, i) { return { f: f, face: i + 1 }; })
+      .filter(function (x) { return x.f.label.toLowerCase() === t.toLowerCase(); })[0];
+    if (hit) { site.dice.accent = hit.face; delete site.accent; }
+    else if (t) site.accent = t;
+    else delete site.accent;
+    return site;
+  }
+  function accentOf(site) {
+    return (site && site.accent) || pickOf('accent', site && site.dice).text;
   }
 
   /* a site built before a trait existed reads that trait's middle face */
@@ -12891,7 +12932,7 @@ window.SB = window.SB || {};
     const at = pickOf('setting', d);
     return 'Part of ' + theCo(site.company) + ' offices, in ' + b.text + ' ' + at.text + '. ' +
       pickOf('fitout', d).text + ' ' + pickOf('style', d).text + ' ' +
-      'Accent colour ' + pickOf('accent', d).text + ', on chairs, a feature wall and the signage. ' +
+      'Accent colour ' + accentOf(site) + ', on chairs, a feature wall and the signage. ' +
       'Floor of ' + pickOf('floor', d).text + '; ' + pickOf('ceiling', d).text + '. ' +
       'Windows: ' + b.windows + (b.high ? ' looking down on ' + at.below : ' looking out on ' + at.view) + '.';
   }
@@ -12922,7 +12963,7 @@ window.SB = window.SB || {};
 
   function summary(site) {
     const d = site.dice;
-    return SITE_TRAITS.map(function (k) { return pickOf(k, d).label; }).join(' · ');
+    return SITE_TRAITS.map(function (k) { return k === 'accent' ? accentOf(site) : pickOf(k, d).label; }).join(' · ');
   }
 
   /* The company's short name: the first word that is not an article —
@@ -13076,6 +13117,7 @@ window.SB = window.SB || {};
         const m = /^(.*\S) reception( \d+)?$/.exec(c.name);
         per.site = { company: site.company, shared: shared, dice: Object.assign({}, site.dice),
           stem: m ? m[1] : shortName(site.company), tag: m && m[2] ? m[2] : '' };
+        if (site.accent) per.site.accent = site.accent;      // never an undefined key on stored state
         home = per;
       } else {
         per.siteId = home.id;
@@ -13088,7 +13130,8 @@ window.SB = window.SB || {};
 
   SB.Workplace = {
     TABLES: TABLES, WORD1: WORD1, WORD2: WORD2, SITE_TRAITS: SITE_TRAITS, ROOMS: ROOMS,
-    room: room, rollSite: rollSite, reroll: reroll, sharedText: sharedText, exteriorText: exteriorText,
+    room: room, rollSite: rollSite, reroll: reroll, setTrait: setTrait, choices: choices, faceOf: faceOf,
+    setAccent: setAccent, accentOf: accentOf, sharedText: sharedText, exteriorText: exteriorText,
     summary: summary,
     plan: plan, build: build, addRoom: addRoom, addAll: addAll, countIn: countIn, stemOf: stemOf, roots: roots, join: join, countOf: countOf
   };
@@ -26949,7 +26992,8 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     const values = {};
     const paint = function () {
       W.SITE_TRAITS.forEach(function (k) {
-        values[k].textContent = W.TABLES[k][site.dice[k] - 1].label + '  (' + site.dice[k] + ')';
+        if (k === 'accent') values[k].value = W.accentOf(site);
+        else values[k].value = String(W.faceOf(k, site.dice));
       });
       company.value = site.company;
       /* a re-roll rewrites the building; a hand edit is only kept until then */
@@ -26972,11 +27016,47 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     cRow.appendChild(cDie);
     pop.appendChild(cRow);
 
+    /* Each trait: pick it from the list, or roll it. The accent is typed —
+       any colour — with the rolled ones offered as suggestions. */
+    const changed = function () { if (!edited) shared.value = W.sharedText(site); };
     W.SITE_TRAITS.forEach(function (k) {
       const row = SB.el('div', 'pp-row');
       row.appendChild(SB.el('label', null, LABELS[k]));
-      values[k] = SB.el('span', 'wp-val');
-      row.appendChild(values[k]);
+      if (k === 'accent') {
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'wp-val wp-accent';
+        inp.placeholder = 'type a colour, or pick one';
+        const listId = 'wp-accents-' + Date.now();
+        const dl = document.createElement('datalist');
+        dl.id = listId;
+        W.choices('accent').forEach(function (c) {
+          const o = document.createElement('option');
+          o.value = c.label;
+          dl.appendChild(o);
+        });
+        inp.setAttribute('list', listId);
+        inp.addEventListener('input', function () { W.setAccent(site, inp.value); changed(); });
+        row.appendChild(inp);
+        row.appendChild(dl);
+        values[k] = inp;
+      } else {
+        const sel = document.createElement('select');
+        sel.className = 'wp-val wp-pick';
+        sel.dataset.trait = k;
+        W.choices(k).forEach(function (c) {
+          const o = document.createElement('option');
+          o.value = String(c.face);
+          o.textContent = c.label;
+          sel.appendChild(o);
+        });
+        sel.addEventListener('change', function () {
+          W.setTrait(site, k, parseInt(sel.value, 10));
+          changed();
+        });
+        row.appendChild(sel);
+        values[k] = sel;
+      }
       const die = SB.el('button', 'mini wp-reroll', '🎲');
       die.dataset.trait = k;
       die.title = 'Re-roll the ' + LABELS[k].toLowerCase();
@@ -27028,7 +27108,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     acts.appendChild(go);
     pop.appendChild(acts);
     pop.appendChild(SB.el('div', 'pp-note',
-      'Rolled with dice, no AI. Each room is an ordinary location card with its own description; ' +
+      'Rolled with dice, no AI \u2014 or pick any trait from its list, and type any accent colour. Each room is an ordinary location card with its own description; ' +
       'the building above is added to every one of them whenever a prompt is written.'));
 
     document.body.appendChild(pop);

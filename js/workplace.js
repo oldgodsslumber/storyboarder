@@ -229,7 +229,48 @@
   function reroll(site, trait, rng) {
     if (trait === 'company') site.company = company(rng);
     else site.dice[trait] = d6(rng);
+    if (trait === 'accent') delete site.accent;
     return site;
+  }
+
+  /* Set a trait by hand: `face` is a die face, 1–6. */
+  function setTrait(site, trait, face) {
+    site.dice[trait] = Math.max(1, Math.min(6, face | 0));
+    if (trait === 'accent') delete site.accent;
+    return site;
+  }
+
+  /* The distinct choices for a trait, in table order — a table repeats a face
+     to weight it, and a list should name it once. [{ face, label }] */
+  function choices(trait) {
+    const seen = {};
+    const out = [];
+    TABLES[trait].forEach(function (f, i) {
+      if (seen[f.label]) return;
+      seen[f.label] = 1;
+      out.push({ face: i + 1, label: f.label });
+    });
+    return out;
+  }
+  /* the face a choice list shows for the die as rolled: the first with its label */
+  function faceOf(trait, dice) {
+    const lab = pickOf(trait, dice).label;
+    return choices(trait).filter(function (c) { return c.label === lab; })[0].face;
+  }
+
+  /* A typed accent colour ("sage green", "Pantone 2945") wins over the die. One
+     of the list's own names is the die again, so it re-rolls like one. */
+  function setAccent(site, text) {
+    const t = String(text || '').trim();
+    const hit = TABLES.accent.map(function (f, i) { return { f: f, face: i + 1 }; })
+      .filter(function (x) { return x.f.label.toLowerCase() === t.toLowerCase(); })[0];
+    if (hit) { site.dice.accent = hit.face; delete site.accent; }
+    else if (t) site.accent = t;
+    else delete site.accent;
+    return site;
+  }
+  function accentOf(site) {
+    return (site && site.accent) || pickOf('accent', site && site.dice).text;
   }
 
   /* a site built before a trait existed reads that trait's middle face */
@@ -245,7 +286,7 @@
     const at = pickOf('setting', d);
     return 'Part of ' + theCo(site.company) + ' offices, in ' + b.text + ' ' + at.text + '. ' +
       pickOf('fitout', d).text + ' ' + pickOf('style', d).text + ' ' +
-      'Accent colour ' + pickOf('accent', d).text + ', on chairs, a feature wall and the signage. ' +
+      'Accent colour ' + accentOf(site) + ', on chairs, a feature wall and the signage. ' +
       'Floor of ' + pickOf('floor', d).text + '; ' + pickOf('ceiling', d).text + '. ' +
       'Windows: ' + b.windows + (b.high ? ' looking down on ' + at.below : ' looking out on ' + at.view) + '.';
   }
@@ -276,7 +317,7 @@
 
   function summary(site) {
     const d = site.dice;
-    return SITE_TRAITS.map(function (k) { return pickOf(k, d).label; }).join(' · ');
+    return SITE_TRAITS.map(function (k) { return k === 'accent' ? accentOf(site) : pickOf(k, d).label; }).join(' · ');
   }
 
   /* The company's short name: the first word that is not an article —
@@ -430,6 +471,7 @@
         const m = /^(.*\S) reception( \d+)?$/.exec(c.name);
         per.site = { company: site.company, shared: shared, dice: Object.assign({}, site.dice),
           stem: m ? m[1] : shortName(site.company), tag: m && m[2] ? m[2] : '' };
+        if (site.accent) per.site.accent = site.accent;      // never an undefined key on stored state
         home = per;
       } else {
         per.siteId = home.id;
@@ -442,7 +484,8 @@
 
   SB.Workplace = {
     TABLES: TABLES, WORD1: WORD1, WORD2: WORD2, SITE_TRAITS: SITE_TRAITS, ROOMS: ROOMS,
-    room: room, rollSite: rollSite, reroll: reroll, sharedText: sharedText, exteriorText: exteriorText,
+    room: room, rollSite: rollSite, reroll: reroll, setTrait: setTrait, choices: choices, faceOf: faceOf,
+    setAccent: setAccent, accentOf: accentOf, sharedText: sharedText, exteriorText: exteriorText,
     summary: summary,
     plan: plan, build: build, addRoom: addRoom, addAll: addAll, countIn: countIn, stemOf: stemOf, roots: roots, join: join, countOf: countOf
   };

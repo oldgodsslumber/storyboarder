@@ -413,7 +413,8 @@
     const values = {};
     const paint = function () {
       W.SITE_TRAITS.forEach(function (k) {
-        values[k].textContent = W.TABLES[k][site.dice[k] - 1].label + '  (' + site.dice[k] + ')';
+        if (k === 'accent') values[k].value = W.accentOf(site);
+        else values[k].value = String(W.faceOf(k, site.dice));
       });
       company.value = site.company;
       /* a re-roll rewrites the building; a hand edit is only kept until then */
@@ -436,11 +437,47 @@
     cRow.appendChild(cDie);
     pop.appendChild(cRow);
 
+    /* Each trait: pick it from the list, or roll it. The accent is typed —
+       any colour — with the rolled ones offered as suggestions. */
+    const changed = function () { if (!edited) shared.value = W.sharedText(site); };
     W.SITE_TRAITS.forEach(function (k) {
       const row = SB.el('div', 'pp-row');
       row.appendChild(SB.el('label', null, LABELS[k]));
-      values[k] = SB.el('span', 'wp-val');
-      row.appendChild(values[k]);
+      if (k === 'accent') {
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'wp-val wp-accent';
+        inp.placeholder = 'type a colour, or pick one';
+        const listId = 'wp-accents-' + Date.now();
+        const dl = document.createElement('datalist');
+        dl.id = listId;
+        W.choices('accent').forEach(function (c) {
+          const o = document.createElement('option');
+          o.value = c.label;
+          dl.appendChild(o);
+        });
+        inp.setAttribute('list', listId);
+        inp.addEventListener('input', function () { W.setAccent(site, inp.value); changed(); });
+        row.appendChild(inp);
+        row.appendChild(dl);
+        values[k] = inp;
+      } else {
+        const sel = document.createElement('select');
+        sel.className = 'wp-val wp-pick';
+        sel.dataset.trait = k;
+        W.choices(k).forEach(function (c) {
+          const o = document.createElement('option');
+          o.value = String(c.face);
+          o.textContent = c.label;
+          sel.appendChild(o);
+        });
+        sel.addEventListener('change', function () {
+          W.setTrait(site, k, parseInt(sel.value, 10));
+          changed();
+        });
+        row.appendChild(sel);
+        values[k] = sel;
+      }
       const die = SB.el('button', 'mini wp-reroll', '🎲');
       die.dataset.trait = k;
       die.title = 'Re-roll the ' + LABELS[k].toLowerCase();
@@ -492,7 +529,7 @@
     acts.appendChild(go);
     pop.appendChild(acts);
     pop.appendChild(SB.el('div', 'pp-note',
-      'Rolled with dice, no AI. Each room is an ordinary location card with its own description; ' +
+      'Rolled with dice, no AI \u2014 or pick any trait from its list, and type any accent colour. Each room is an ordinary location card with its own description; ' +
       'the building above is added to every one of them whenever a prompt is written.'));
 
     document.body.appendChild(pop);

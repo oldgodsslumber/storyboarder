@@ -1194,6 +1194,27 @@
           wpPop.querySelectorAll('.wp-count').length === 6, wpPop.querySelectorAll('.wp-count').length);
         t('and a setting to roll: downtown, a town or a campus',
           !!wpPop.querySelector('.wp-reroll[data-trait="setting"]'), '');
+        t('every trait but the accent can be picked from a list too',
+          wpPop.querySelectorAll('.wp-pick').length === SB.Workplace.SITE_TRAITS.length - 1,
+          wpPop.querySelectorAll('.wp-pick').length);
+        var pickSet = wpPop.querySelector('.wp-pick[data-trait="setting"]');
+        var campusOpt = [].filter.call(pickSet.options, function (o) { return /campus/i.test(o.textContent); })[0];
+        pickSet.value = campusOpt.value;
+        pickSet.dispatchEvent(new Event('change'));
+        t('picking the setting by hand rewrites the building',
+          /campus/i.test(wpShared.value), wpShared.value.slice(0, 120));
+        var pickFloor = wpPop.querySelector('.wp-pick[data-trait="floor"]');
+        t('a list names each choice once, though the dice weight some',
+          pickFloor.options.length === new Set([].map.call(pickFloor.options, function (o) { return o.textContent; })).size,
+          pickFloor.options.length);
+        var acc = wpPop.querySelector('.wp-accent');
+        t('the accent is a box you can type in, with the rolled colours to pick from',
+          !!acc && acc.list && acc.list.options.length >= 5, acc && acc.list ? acc.list.options.length : 'none');
+        acc.value = 'sage green';
+        acc.dispatchEvent(new Event('input'));
+        t('a typed accent goes into the building', /Accent colour sage green,/.test(wpShared.value), '');
+        wpPop.querySelector('.wp-reroll[data-trait="floor"]').click();
+        t('and survives rolling something else', acc.value === 'sage green' && /sage green/.test(wpShared.value), acc.value);
         wpPop.querySelector('.wp-count[data-role="exterior"]').value = '0';
         wpPop.querySelector('.wp-rooms').value = '2';
         ['huddle', 'exec', 'office', 'open'].forEach(function (r) {
@@ -1206,6 +1227,7 @@
         t('Build makes a reception, two conference rooms, a huddle space, two offices and an open floor',
           wpMade.length === 7 && !!wpMade[0].site && wpMade.slice(1).every(function (x) { return x.siteId === wpMade[0].id; }),
           wpMade.length);
+        t('a typed accent is kept on the workplace', wpMade[0].site.accent === 'sage green', wpMade[0].site.accent);
         t('the building as edited in the popover is what is stored',
           /brass doors/.test(wpMade[0].site.shared), wpMade[0].site.shared.slice(-40));
         t('the popover closes', !document.querySelector('.workplace-pop'), '');

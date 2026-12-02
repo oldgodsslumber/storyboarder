@@ -4571,6 +4571,23 @@ console.log('\n— build a workplace: one building, many rooms —');
     shared: 'A brick warehouse on a campus, two floors.' }).filter(c => c.role === 'exterior')[0].description), true,
     'an exterior follows the building box as edited before Build, not the dice under it');
 
+  /* picking by hand, and a typed accent */
+  {
+    const hs = W.rollSite();
+    W.setTrait(hs, 'setting', W.choices('setting').filter(c => /campus/i.test(c.label))[0].face);
+    eq(/campus/i.test(W.sharedText(hs)), true, 'a setting picked from the list is the one written');
+    eq(W.choices('floor').length, new Set(W.TABLES.floor.map(f => f.label)).size, 'each choice is listed once');
+    W.setAccent(hs, 'Pantone 2945 blue');
+    eq(/Accent colour Pantone 2945 blue,/.test(W.sharedText(hs)), true, 'a typed accent colour is used as typed');
+    W.reroll(hs, 'floor');
+    eq(W.accentOf(hs), 'Pantone 2945 blue', 'rolling another trait keeps it');
+    W.setAccent(hs, 'Teal');
+    eq([hs.accent, W.accentOf(hs)], [undefined, 'teal'], 'typing a listed colour is the die again');
+    W.setAccent(hs, 'brick red');
+    W.reroll(hs, 'accent');
+    eq(hs.accent, undefined, 'and rolling the accent replaces a typed one');
+  }
+
   const cap = SB.Model.newProject();
   const capHome = W.build(cap, s1, {})[0];
   W.addAll(cap, capHome);
