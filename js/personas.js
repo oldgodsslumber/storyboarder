@@ -1217,8 +1217,8 @@
     age: [[18, 24], [27, 33], [27, 33], [27, 33], [27, 33], [40, 65]],
     origin: ['american', 'american', 'american', 'abroad', 'abroad', 'abroad'],
     american: ['white', 'white', 'white', 'latino', 'black', 'asian'],
-    style: ['formal', 'business', 'business', 'smart', 'casual', 'special'],
-    special: ['athleisure', 'outdoor', 'streetwear', 'creative', 'preppy', 'bohemian'],
+    style: ['professional', 'business', 'business', 'smart', 'polished', 'special'],
+    special: ['vest', 'creative', 'preppy', 'monochrome', 'knitwear', 'linen'],
     looks: ['plain', 'average', 'average', 'average', 'average', 'striking']
   };
   /* where an American's name comes from: [first names, surnames] */
@@ -1237,59 +1237,64 @@
     average: 'Looks: ordinary, pleasant, everyday.',
     striking: 'Looks: noticeably good-looking, but a real person, not a model.'
   };
-  /* Clothing styles, worded per sex so the picture is unambiguous. */
+  /* Clothing styles, worded per sex so the picture is unambiguous.
+   * These are always our clients, so every face is a well-put-together
+   * person at work: polished, never overdressed (no ties, no evening wear),
+   * never sloppy (no sweats, hoodies, leggings, graphic tees, sandals). Not
+   * a creative choice to make on a roll (2026-12-02). */
   const STYLE_WORDS = {
-    formal: {
-      label: 'business formal',
-      man: 'a tailored dark suit, a crisp white shirt and tie, polished leather shoes',
-      woman: 'a tailored trouser suit, a silk blouse, polished low heels'
+    professional: {
+      label: 'business professional',
+      man: 'a well-cut navy suit, an open-collar dress shirt with no tie, polished leather shoes',
+      woman: 'a tailored blazer over a silk blouse, tailored trousers, polished low heels'
     },
     business: {
       label: 'business casual',
-      man: 'pressed chinos, a button-down shirt with no tie, a light V-neck sweater, leather loafers',
-      woman: 'tailored trousers, a soft blouse, a light cardigan, low leather flats'
+      man: 'pressed chinos, a crisp button-down shirt, a fine-knit V-neck sweater, leather loafers',
+      woman: 'tailored trousers, a soft blouse, a fine-knit cardigan, leather loafers'
     },
     smart: {
       label: 'smart casual',
-      man: 'dark jeans, a fitted knit polo under an unstructured blazer, clean white leather sneakers',
-      woman: 'dark jeans, a fitted knit top under a casual blazer, clean white leather sneakers'
+      man: 'dark tailored jeans, a fitted knit polo under an unstructured blazer, clean white leather sneakers',
+      woman: 'dark tailored jeans, a fitted knit top under a casual blazer, clean white leather sneakers'
     },
-    casual: {
-      label: 'relaxed casual',
-      man: 'a well-fitting plain T-shirt under an open flannel shirt, jeans, canvas sneakers',
-      woman: 'a soft striped long-sleeve top, relaxed jeans, canvas sneakers'
+    polished: {
+      label: 'polished casual',
+      man: 'a crisp fitted polo, dark well-fitting jeans, clean leather sneakers',
+      woman: 'a fine-knit sweater, dark well-fitting jeans, clean leather sneakers'
     },
-    athleisure: {
-      label: 'athleisure',
-      man: 'a fitted quarter-zip pullover, tapered joggers, running shoes',
-      woman: 'a fitted zip-up athletic jacket, high-waisted leggings, running shoes'
-    },
-    outdoor: {
-      label: 'outdoorsy',
-      man: 'a fleece vest over a long-sleeve henley, hiking trousers, trail boots',
-      woman: 'a fleece vest over a long-sleeve henley, hiking trousers, trail boots'
-    },
-    streetwear: {
-      label: 'streetwear',
-      man: 'an oversized graphic hoodie, wide cargo pants, chunky sneakers, a cap',
-      woman: 'an oversized hoodie, wide cargo pants, chunky sneakers, small hoop earrings'
+    vest: {
+      label: 'tech office',
+      man: 'a quilted vest over a crisp oxford shirt, slim chinos, leather sneakers',
+      woman: 'a quilted vest over a crisp oxford shirt, slim trousers, leather loafers'
     },
     creative: {
-      label: 'creative',
-      man: 'a boldly coloured patterned shirt, slim black trousers, distinctive glasses, leather boots',
-      woman: 'a bold patterned midi dress, a cropped denim jacket, statement earrings, ankle boots'
+      label: 'polished creative',
+      man: 'a rich-coloured patterned shirt, slim dark trousers, distinctive glasses, leather boots',
+      woman: 'a bold patterned midi dress, a cropped tailored jacket, statement earrings, ankle boots'
     },
     preppy: {
       label: 'preppy',
-      man: 'a cable-knit sweater over an oxford shirt, khaki chinos, boat shoes',
-      woman: 'a cable-knit sweater over a collared shirt, khaki chinos, loafers'
+      man: 'a cable-knit sweater over an oxford shirt, khaki chinos, leather loafers',
+      woman: 'a cable-knit sweater over a collared shirt, khaki chinos, leather loafers'
     },
-    bohemian: {
-      label: 'bohemian',
-      man: 'a loose linen shirt, layered bead bracelets, relaxed cotton trousers, sandals',
-      woman: 'a flowing printed maxi skirt, a loose embroidered top, layered necklaces, sandals'
+    monochrome: {
+      label: 'modern minimal',
+      man: 'an all-black outfit: a fine merino crewneck, tailored black trousers, minimal leather sneakers',
+      woman: 'an all-black outfit: a fine merino top, tailored black trousers, minimal leather ankle boots'
+    },
+    knitwear: {
+      label: 'refined knitwear',
+      man: 'a camel merino sweater over a collared shirt, grey wool trousers, suede loafers',
+      woman: 'a camel merino sweater, a pleated midi skirt or wool trousers, suede loafers'
+    },
+    linen: {
+      label: 'summer smart',
+      man: 'a crisp linen shirt, tailored stone chinos, suede loafers',
+      woman: 'a crisp linen shirt, tailored wide-leg trousers, suede loafers'
     }
   };
+
 
   /* rng is Math.random unless a test hands in its own. */
   function die(n, rng) {
