@@ -168,8 +168,8 @@
       if (k.id === 'place' && SB.Workplace) {
         const w = SB.el('button', 'tb', '+ Workplace ▾');
         w.className = 'tb add-workplace';
-        w.title = 'Roll a whole office: a reception, conference rooms, a private office and an open-plan ' +
-          'floor that all share one building';
+        w.title = 'Roll a whole office: a reception (the main location) with conference rooms, huddle spaces, ' +
+          'executive and private offices and an open-plan floor under it, all sharing one building';
         w.onclick = function (ev) { ev.stopPropagation(); workplacePop(w); };
         h.appendChild(w);
       }
@@ -332,36 +332,28 @@
       pop.appendChild(row);
     });
 
-    const rRow = SB.el('div', 'pp-row');
-    rRow.appendChild(SB.el('label', null, 'Conference'));
-    const rooms = document.createElement('select');
-    rooms.className = 'wp-rooms';
-    [0, 1, 2, 3].forEach(function (n) {
-      const o = document.createElement('option');
-      o.value = n; o.textContent = n === 0 ? 'none' : n + (n === 1 ? ' room' : ' rooms');
-      if (n === W.TABLES.rooms[site.dice.rooms - 1]) o.selected = true;
-      rooms.appendChild(o);
+    /* how many of each room — conference is rolled, the rest start at one */
+    pop.appendChild(SB.el('div', 'box-label', 'the rooms under it'));
+    const counts = {};
+    const grid = SB.el('div', 'wp-counts');
+    W.ROOMS.forEach(function (r) {
+      const row = SB.el('label', 'wp-count-row');
+      const sel = document.createElement('select');
+      sel.className = 'wp-count' + (r.role === 'conference' ? ' wp-rooms' : '');
+      sel.dataset.role = r.role;
+      const start = W.countOf(site, r, {});
+      for (let n = 0; n <= r.max; n++) {
+        const o = document.createElement('option');
+        o.value = n; o.textContent = n === 0 ? 'none' : String(n);
+        if (n === start) o.selected = true;
+        sel.appendChild(o);
+      }
+      counts[r.role] = sel;
+      row.appendChild(sel);
+      row.appendChild(document.createTextNode(' ' + r.label.toLowerCase()));
+      grid.appendChild(row);
     });
-    rRow.appendChild(rooms);
-    pop.appendChild(rRow);
-
-    const tick = function (label, cls) {
-      const l = SB.el('label', 'wp-tick');
-      const c = document.createElement('input');
-      c.type = 'checkbox';
-      c.checked = true;
-      c.className = cls;
-      l.appendChild(c);
-      l.appendChild(document.createTextNode(' ' + label));
-      return { label: l, box: c };
-    };
-    const office = tick('a private office', 'wp-office');
-    const open = tick('an open-plan floor', 'wp-open');
-    const tRow = SB.el('div', 'pp-row');
-    tRow.appendChild(SB.el('label', null, 'Also'));
-    tRow.appendChild(office.label);
-    tRow.appendChild(open.label);
-    pop.appendChild(tRow);
+    pop.appendChild(grid);
 
     pop.appendChild(SB.el('div', 'box-label', 'the building — every room shares this'));
     pop.appendChild(shared);
@@ -370,12 +362,9 @@
     const acts = SB.el('div', 'pp-actions');
     const go = SB.el('button', 'tb on wp-build', 'Build');
     go.onclick = function () {
-      const made = W.build(P(), site, {
-        conference: parseInt(rooms.value, 10) || 0,
-        office: office.box.checked,
-        open: open.box.checked,
-        shared: shared.value
-      });
+      const opts = { shared: shared.value };
+      W.ROOMS.forEach(function (r) { opts[r.role] = parseInt(counts[r.role].value, 10) || 0; });
+      const made = W.build(P(), site, opts);
       pop.remove();
       SB.app.changed(true);
       filter = 'place'; query = ''; if (searchEl) searchEl.value = '';
@@ -687,6 +676,31 @@
         SB.Board.refreshPromptStale();
       });
       fields.appendChild(sh);
+
+      /* more rooms later, rolled the same way as Build's */
+      const add = SB.el('div', 'site-add');
+      const pickRoom = document.createElement('select');
+      pickRoom.className = 'site-add-role';
+      SB.Workplace.ROOMS.forEach(function (r) {
+        const o = document.createElement('option');
+        o.value = r.role; o.textContent = r.one;
+        pickRoom.appendChild(o);
+      });
+      const addBtn = SB.el('button', 'mini site-add-go', '+ add room');
+      addBtn.title = 'Roll another room in this workplace. It shares the building above.';
+      addBtn.onclick = function () {
+        const made = SB.Workplace.addRoom(p, per, pickRoom.value);
+        if (!made) return;
+        SB.app.changed(true);
+        renderRefs();
+        setStatus('added ' + made.name + ' to ' + (per.name || 'the workplace') + '.');
+        const card = root && root.querySelector('.persona[data-id="' + made.id + '"]');
+        if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      };
+      add.appendChild(SB.el('span', 'box-label', 'add a room'));
+      add.appendChild(pickRoom);
+      add.appendChild(addBtn);
+      fields.appendChild(add);
     } else if (site) {
       const inh = SB.el('div', 'site-inherit');
       inh.appendChild(SB.el('div', 'site-inherit-text', site.site.shared || '(the building has no description yet)'));
@@ -724,8 +738,8 @@
     if (site) wrap.classList.add(site === per ? 'site-home' : 'in-site');
 
     /* ---- description ---- */
-    const descLabel = SB.el('div', 'box-label', site && site !== per ? 'this room — on top of the building'
-      : site ? 'the reception itself' : kind.descLabel);
+    const descLabel = SB.el('div', 'box-label', site && site !== per ? 'this ' + ((SB.Workplace.room(per.siteRole) || {}).one || 'room') + ' — on top of the building'
+      : site ? 'the reception itself — the main location' : kind.descLabel);
     fields.appendChild(descLabel);
     const d = document.createElement('textarea');
     /* Dice, no writer call: instant, and it works while Copilot is a mailbox

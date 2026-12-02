@@ -1030,13 +1030,18 @@
         t('the building text is shown before anything is made',
           /^Part of the .+ offices, in /.test(wpShared.value), wpShared.value.slice(0, 60));
         t('nothing is made by opening it', P().personas.length === personasBefore, P().personas.length);
+        t('the popover offers a count of each of the five rooms',
+          wpPop.querySelectorAll('.wp-count').length === 5, wpPop.querySelectorAll('.wp-count').length);
         wpPop.querySelector('.wp-rooms').value = '2';
+        ['huddle', 'exec', 'office', 'open'].forEach(function (r) {
+          wpPop.querySelector('.wp-count[data-role="' + r + '"]').value = '1';
+        });
         wpShared.value = wpShared.value + ' Lift lobby with brass doors.';
         wpShared.dispatchEvent(new Event('input'));
         wpPop.querySelector('.wp-build').click();
         var wpMade = P().personas.slice(personasBefore);
-        t('Build makes a reception, two conference rooms, an office and an open floor',
-          wpMade.length === 5 && !!wpMade[0].site && wpMade.slice(1).every(function (x) { return x.siteId === wpMade[0].id; }),
+        t('Build makes a reception, two conference rooms, a huddle space, two offices and an open floor',
+          wpMade.length === 7 && !!wpMade[0].site && wpMade.slice(1).every(function (x) { return x.siteId === wpMade[0].id; }),
           wpMade.length);
         t('the building as edited in the popover is what is stored',
           /brass doors/.test(wpMade[0].site.shared), wpMade[0].site.shared.slice(-40));
@@ -1086,6 +1091,24 @@
           document.activeElement === document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"] .site-shared'),
           'hidden first: ' + hiddenHome);
         document.activeElement.blur();
+
+        var addRow = document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"] .site-add');
+        t('the main location can add a room later', !!addRow && addRow.querySelectorAll('option').length === 5, '');
+        addRow.querySelector('select').value = 'huddle';
+        var nBefore = P().personas.length;
+        addRow.querySelector('.site-add-go').click();
+        var added = P().personas[P().personas.length - 1];
+        t('"+ add room" rolls a new room under it',
+          P().personas.length === nBefore + 1 && added.siteId === wpMade[0].id && added.siteRole === 'huddle' &&
+          / huddle space B$/.test(added.name), added && added.name);
+        var addedCard = document.querySelector('.lib-refs .persona[data-id="' + added.id + '"]');
+        var orderNow = Array.prototype.map.call(document.querySelectorAll('.lib-refs .persona.kind-place'),
+          function (el) { return el.dataset.id; });
+        t('the added room sits with its workplace and shares the building',
+          !!addedCard && /steel doors/.test(addedCard.querySelector('.site-inherit').textContent) &&
+          orderNow.indexOf(added.id) === orderNow.indexOf(wpMade[0].id) + wpMade.length,
+          orderNow.indexOf(added.id) + ' vs ' + orderNow.indexOf(wpMade[0].id));
+        t('its card says what kind of room it is', /this huddle space/.test(addedCard.textContent), '');
 
         document.querySelector('.lib-refs .persona[data-id="' + wpMade[2].id + '"] .site-detach').click();
         t('"detach" takes one room out, keeping the building in its own text',

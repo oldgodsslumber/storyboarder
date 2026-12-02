@@ -4271,7 +4271,7 @@ console.log('\n— build a workplace: one building, many rooms —');
   W.SITE_TRAITS.forEach(function (k) {
     eq(W.TABLES[k].length, 6, k + ' has a face for every side of the d6');
   });
-  ['reception', 'conference', 'walls', 'office', 'open', 'rooms'].forEach(function (k) {
+  ['reception', 'conference', 'walls', 'huddle', 'exec', 'office', 'open', 'rooms'].forEach(function (k) {
     eq(W.TABLES[k].length, 6, k + ' has a face for every side of the d6');
   });
   eq(new Set(W.WORD1).size === W.WORD1.length && W.WORD1.length === 39 && W.WORD2.length === 40, true,
@@ -4296,15 +4296,25 @@ console.log('\n— build a workplace: one building, many rooms —');
 
   const plan = W.plan(site, {});
   eq(plan.map(function (c) { return c.name; }), ['Vantage reception', 'Vantage conference room A',
-    'Vantage conference room B', 'Vantage private office', 'Vantage open office'],
-    'the rolled room count, a private office and an open-plan floor, named after the company');
-  eq(W.plan(site, { conference: 1, office: false, open: false }).map(function (c) { return c.role; }),
+    'Vantage conference room B', 'Vantage huddle space', 'Vantage executive office', 'Vantage private office',
+    'Vantage open office'],
+    'the rolled conference count and one of every other room, named after the company');
+  eq(W.ROOMS.map(function (r) { return r.role; }), ['conference', 'huddle', 'exec', 'office', 'open'],
+    'five kinds of room: conference, huddle, executive office, private office, open office');
+  eq(W.plan(site, { conference: 0, huddle: 2, exec: 0, office: 3, open: 0 }).map(function (c) { return c.name; }),
+    ['Vantage reception', 'Vantage huddle space A', 'Vantage huddle space B', 'Vantage private office A',
+      'Vantage private office B', 'Vantage private office C'], 'any count of each room, lettered when there are several');
+  eq(W.plan(site, { exec: 9 }).filter(function (c) { return c.role === 'exec'; }).length, 3, 'a count is capped');
+  eq(W.plan(site, {}).slice(1).every(function (c) {
+    return W.TABLES[c.role].some(function (t) { return c.description.indexOf(t) === 0; });
+  }), true, 'every room is described from its own table');
+  eq(W.plan(site, { conference: 1, huddle: 0, exec: false, office: false, open: false }).map(function (c) { return c.role; }),
     ['reception', 'conference'], 'the choices made before Build are honoured');
 
   const p = SB.Model.newProject();
   const lone = SB.Personas.add(p, { kind: 'place', name: 'Car park', description: 'Wet tarmac at night.' });
   const before = SB.Personas.all(p).map(function (x) { return SB.Personas.describe(p, x); });
-  const made = W.build(p, site, { conference: 1 });
+  const made = W.build(p, site, { conference: 1, huddle: 0, exec: 0 });
   const rec = made[0], conf = made[1], open = made[3];
   eq(made.length, 4, 'Build makes every card in the plan');
   eq(made.every(function (x) { return x.kind === 'place'; }), true, 'all of them ordinary locations');
@@ -4382,6 +4392,22 @@ console.log('\n— build a workplace: one building, many rooms —');
     'Acme reception', 'an article is not a company\'s short name');
   const empty = W.build(SB.Model.newProject(), s1, { conference: 0, office: false, open: false, shared: '' });
   eq(empty[0].site.shared, '', 'a building box emptied before Build stays empty');
+
+  /* rooms added later, from the main location's card */
+  const ar = SB.Model.newProject();
+  const arMade = W.build(ar, s1, { conference: 1, huddle: 0, exec: 1, office: 0, open: 0 });
+  const arHome = arMade[0];
+  const ex2 = W.addRoom(ar, arHome, 'exec');
+  eq(ex2.siteId === arHome.id && ex2.siteRole === 'exec' && ex2.kind === 'place', true,
+    'an added room joins the workplace');
+  eq(ex2.name, 'Arctec executive office B', 'named after the company, lettered past the one already there');
+  eq(W.TABLES.exec.indexOf(ex2.description) >= 0, true, 'and rolled from the executive table');
+  eq(/Same building as Arctec reception/.test(SB.Personas.describe(ar, ex2)) &&
+    SB.Personas.describe(ar, ex2).indexOf(arHome.site.shared) > 0, true, 'reading the building like the rest');
+  eq(W.addRoom(ar, arHome, 'huddle').name, 'Arctec huddle space', 'the first of a kind takes the plain name');
+  eq(W.addRoom(ar, arHome, 'huddle').name, 'Arctec huddle space B', 'the next is lettered');
+  eq(W.addRoom(ar, arMade[1], 'office'), null, 'only the main location takes new rooms');
+  eq(W.addRoom(ar, arHome, 'garage'), null, 'and only rooms it knows');
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed\n');

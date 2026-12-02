@@ -743,7 +743,11 @@ button.linkish{
 .workplace-pop{width:360px}
 .workplace-pop .wp-val{flex:1;font-size:11.5px}
 .workplace-pop .pp-row input[type=text]{flex:1}
-.workplace-pop .wp-tick{flex:0 0 auto;color:var(--fg);font-size:11px}
+.workplace-pop .wp-counts{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin:2px 0 8px}
+.workplace-pop .wp-count-row{display:flex;align-items:center;gap:6px;color:var(--fg);font-size:11px}
+.site-add{display:flex;align-items:center;gap:6px;margin:4px 0 6px}
+.site-add .box-label{margin:0}
+.site-add select{font-size:11px}
 .persona.kind-place{border-top-color:var(--scene)}
 .persona.kind-thing{border-top-color:var(--accent2)}
 .persona-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
@@ -1603,7 +1607,7 @@ body.stock-dragging .frame{outline:1px dashed color-mix(in srgb, var(--accent) 5
 </style>
 </head>
 <body>
-<script>window.SB_BUILD = "2026-12-01 23:32 · 75db34f+";</script>
+<script>window.SB_BUILD = "2026-12-02 14:13 · a8871a2+";</script>
 
 <div id="app">
 
@@ -12546,7 +12550,8 @@ window.SB = window.SB || {};
  *
  *   - the RECEPTION is the main location. It carries `site` — the company and
  *     the building's shared description (floor, ceiling, palette, windows).
- *   - every ROOM (conference rooms, a private office, an open-plan floor) carries
+ *   - every ROOM (conference rooms, huddle spaces, executive and private
+ *     offices, open-plan floors — see ROOMS) carries
  *     `siteId` pointing at the reception, and only its own description.
  *
  * SB.Personas.describe() joins the two whenever a description is read for a
@@ -12648,7 +12653,7 @@ window.SB = window.SB || {};
       'A large double-height lobby: a long stone reception desk, a backlit company-name wall, a seating area of designer sofas.'
     ],
     conference: [
-      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'A small conference room for six: a rectangular table, six chairs, a wall-mounted screen at one end.',
       'A conference room for eight to ten: a long rectangular table, matching mesh-back chairs, a large wall-mounted screen with a video bar at one end, a whiteboard on the side wall.',
       'A conference room for eight to ten: a long rectangular table, matching mesh-back chairs, a large wall-mounted screen with a video bar at one end, a whiteboard on the side wall.',
       'A conference room for eight to ten: a long rectangular table, matching mesh-back chairs, a large wall-mounted screen with a video bar at one end, a whiteboard on the side wall.',
@@ -12669,7 +12674,23 @@ window.SB = window.SB || {};
       'A private office with one window: a desk facing the door, two guest chairs, a bookshelf, a few framed photos.',
       'A private office with one window: a desk facing the door, two guest chairs, a bookshelf, a few framed photos.',
       'A private office with one window: a desk facing the door, two guest chairs, a bookshelf, a few framed photos.',
-      'A corner office with windows on two walls: a large desk, a small round meeting table with four chairs, a low credenza.'
+      'A small private office: a desk against the wall, a task chair, one guest chair, a coat hook on the back of the door.'
+    ],
+    huddle: [
+      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'An open huddle nook off the main floor: a high table, four stools, a wall-mounted screen, felt acoustic panels.',
+      'A soft-seating huddle space: two small sofas facing each other, a low table, a screen on a rolling stand.'
+    ],
+    exec: [
+      'An executive office with one large window: a wide wooden desk, a high-backed leather chair, two guest chairs, a bookshelf.',
+      'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
+      'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
+      'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
+      'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
+      'A large corner executive suite: a broad desk in front of floor-to-ceiling windows, a leather sofa and armchairs around a coffee table, a sideboard with a few awards.'
     ],
     open: [
       'An open-plan floor of cubicles with chest-high fabric partitions, one desk and monitor in each.',
@@ -12680,6 +12701,18 @@ window.SB = window.SB || {};
       'An open-plan floor of hot desks with no fixed seats, a wall of lockers, two glass phone booths and a lounge corner with sofas.'
     ]
   };
+
+  /* The rooms a workplace can hold, in the order they are listed and built.
+     `def` is how many Build starts with (conference is rolled: TABLES.rooms);
+     `walls` adds a glass-or-solid roll for rooms with a door onto a corridor. */
+  const ROOMS = [
+    { role: 'conference', label: 'Conference rooms', one: 'conference room', name: 'conference room', max: 3, walls: true },
+    { role: 'huddle', label: 'Huddle spaces', one: 'huddle space', name: 'huddle space', max: 3, def: 1 },
+    { role: 'exec', label: 'Executive offices', one: 'executive office', name: 'executive office', max: 3, def: 1 },
+    { role: 'office', label: 'Private offices', one: 'private office', name: 'private office', max: 3, def: 1 },
+    { role: 'open', label: 'Open offices', one: 'open office', name: 'open office', max: 2, def: 1 }
+  ];
+  function room(role) { return ROOMS.filter(function (r) { return r.role === role; })[0] || null; }
 
   /* rng is Math.random unless a test hands in its own. */
   function die(n, rng) { return Math.min(n, 1 + Math.floor((rng || Math.random)() * n)); }
@@ -12722,30 +12755,66 @@ window.SB = window.SB || {};
     return SITE_TRAITS.map(function (k) { return pickOf(k, d).label; }).join(' · ');
   }
 
+  /* The company's short name: the first word that is not an article —
+     "The Acme Group" is Acme, not The. */
+  function shortName(company) {
+    const words = String(company || '').split(/\s+/).filter(Boolean);
+    return words.filter(function (w) { return !/^(the|a|an)$/i.test(w); })[0] || words[0] || 'Office';
+  }
+
+  /* How many of a room Build makes. A number is a count; true/false (the old
+     tick boxes) mean the default or none. */
+  function countOf(site, r, opts) {
+    const v = opts[r.role];
+    let n = typeof v === 'number' ? v : v === false ? 0
+      : r.role === 'conference' ? TABLES.rooms[site.dice.rooms - 1] : r.def;
+    if (v === true && !n) n = 1;
+    return Math.max(0, Math.min(r.max, n | 0));
+  }
+
+  function roomText(r, rng) {
+    return TABLES[r.role][d6(rng) - 1] + (r.walls ? ' ' + TABLES.walls[d6(rng) - 1] : '');
+  }
+
   /* What Build makes, before it is made: one entry per card. */
   function plan(site, opts, rng) {
     opts = opts || {};
-    /* the first word that is not an article: "The Acme Group" is Acme, not The */
-    const words = site.company.split(/\s+/).filter(Boolean);
-    const short = words.filter(function (w) { return !/^(the|a|an)$/i.test(w); })[0] || words[0] || 'Office';
-    const n = Math.max(0, Math.min(3, opts.conference == null ? TABLES.rooms[site.dice.rooms - 1] : opts.conference));
+    const short = shortName(site.company);
     const out = [{
       role: 'reception', name: short + ' reception',
       description: TABLES.reception[d6(rng) - 1]
     }];
-    for (let i = 0; i < n; i++) {
-      out.push({
-        role: 'conference', name: short + ' conference room' + (n > 1 ? ' ' + 'ABC'.charAt(i) : ''),
-        description: TABLES.conference[d6(rng) - 1] + ' ' + TABLES.walls[d6(rng) - 1]
-      });
-    }
-    if (opts.office !== false) {
-      out.push({ role: 'office', name: short + ' private office', description: TABLES.office[d6(rng) - 1] });
-    }
-    if (opts.open !== false) {
-      out.push({ role: 'open', name: short + ' open office', description: TABLES.open[d6(rng) - 1] });
-    }
+    ROOMS.forEach(function (r) {
+      const n = countOf(site, r, opts);
+      for (let i = 0; i < n; i++) {
+        out.push({
+          role: r.role, name: short + ' ' + r.name + (n > 1 ? ' ' + 'ABCDEFGH'.charAt(i) : ''),
+          description: roomText(r, rng)
+        });
+      }
+    });
     return out;
+  }
+
+  /* One more room, added later from the main location's card. Rolled the
+     same way, named after the company, never repeating a name on the board. */
+  function addRoom(p, home, role, rng) {
+    const r = room(role);
+    if (!r || !home || !home.site) return null;
+    const taken = {};
+    SB.Personas.all(p).forEach(function (x) { taken[String(x.name || '').toLowerCase()] = 1; });
+    const base = shortName(home.site.company) + ' ' + r.name;
+    let name = base;
+    if (taken[name.toLowerCase()] || taken[(base + ' a').toLowerCase()]) {
+      for (let i = 1; ; i++) {
+        name = base + ' ' + (i < 26 ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.charAt(i) : i + 1);
+        if (!taken[name.toLowerCase()]) break;
+      }
+    }
+    const per = SB.Personas.add(p, { kind: 'place', name: name, description: roomText(r, rng) });
+    per.siteId = home.id;
+    per.siteRole = r.role;
+    return per;
   }
 
   /* Make the cards. `shared` is the building text as it stood when Build was
@@ -12764,7 +12833,7 @@ window.SB = window.SB || {};
       return list.some(function (c) { return taken[c.name.toLowerCase()]; });
     };
     if (clash(cards)) {
-      const short = cards[0].name.replace(/ reception$/, '');
+      const short = shortName(site.company);
       cards.forEach(function (c) { c.name = site.company + c.name.slice(short.length); });
       for (let n = 2; clash(cards); n++) {
         cards.forEach(function (c) { c.name = c.name.replace(/( \d+)?$/, ' ' + n); });
@@ -12787,9 +12856,9 @@ window.SB = window.SB || {};
   }
 
   SB.Workplace = {
-    TABLES: TABLES, WORD1: WORD1, WORD2: WORD2, SITE_TRAITS: SITE_TRAITS,
-    rollSite: rollSite, reroll: reroll, sharedText: sharedText, summary: summary,
-    plan: plan, build: build
+    TABLES: TABLES, WORD1: WORD1, WORD2: WORD2, SITE_TRAITS: SITE_TRAITS, ROOMS: ROOMS,
+    room: room, rollSite: rollSite, reroll: reroll, sharedText: sharedText, summary: summary,
+    plan: plan, build: build, addRoom: addRoom, countOf: countOf
   };
 
 })(window.SB);
@@ -26368,8 +26437,8 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
       if (k.id === 'place' && SB.Workplace) {
         const w = SB.el('button', 'tb', '+ Workplace ▾');
         w.className = 'tb add-workplace';
-        w.title = 'Roll a whole office: a reception, conference rooms, a private office and an open-plan ' +
-          'floor that all share one building';
+        w.title = 'Roll a whole office: a reception (the main location) with conference rooms, huddle spaces, ' +
+          'executive and private offices and an open-plan floor under it, all sharing one building';
         w.onclick = function (ev) { ev.stopPropagation(); workplacePop(w); };
         h.appendChild(w);
       }
@@ -26532,36 +26601,28 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
       pop.appendChild(row);
     });
 
-    const rRow = SB.el('div', 'pp-row');
-    rRow.appendChild(SB.el('label', null, 'Conference'));
-    const rooms = document.createElement('select');
-    rooms.className = 'wp-rooms';
-    [0, 1, 2, 3].forEach(function (n) {
-      const o = document.createElement('option');
-      o.value = n; o.textContent = n === 0 ? 'none' : n + (n === 1 ? ' room' : ' rooms');
-      if (n === W.TABLES.rooms[site.dice.rooms - 1]) o.selected = true;
-      rooms.appendChild(o);
+    /* how many of each room — conference is rolled, the rest start at one */
+    pop.appendChild(SB.el('div', 'box-label', 'the rooms under it'));
+    const counts = {};
+    const grid = SB.el('div', 'wp-counts');
+    W.ROOMS.forEach(function (r) {
+      const row = SB.el('label', 'wp-count-row');
+      const sel = document.createElement('select');
+      sel.className = 'wp-count' + (r.role === 'conference' ? ' wp-rooms' : '');
+      sel.dataset.role = r.role;
+      const start = W.countOf(site, r, {});
+      for (let n = 0; n <= r.max; n++) {
+        const o = document.createElement('option');
+        o.value = n; o.textContent = n === 0 ? 'none' : String(n);
+        if (n === start) o.selected = true;
+        sel.appendChild(o);
+      }
+      counts[r.role] = sel;
+      row.appendChild(sel);
+      row.appendChild(document.createTextNode(' ' + r.label.toLowerCase()));
+      grid.appendChild(row);
     });
-    rRow.appendChild(rooms);
-    pop.appendChild(rRow);
-
-    const tick = function (label, cls) {
-      const l = SB.el('label', 'wp-tick');
-      const c = document.createElement('input');
-      c.type = 'checkbox';
-      c.checked = true;
-      c.className = cls;
-      l.appendChild(c);
-      l.appendChild(document.createTextNode(' ' + label));
-      return { label: l, box: c };
-    };
-    const office = tick('a private office', 'wp-office');
-    const open = tick('an open-plan floor', 'wp-open');
-    const tRow = SB.el('div', 'pp-row');
-    tRow.appendChild(SB.el('label', null, 'Also'));
-    tRow.appendChild(office.label);
-    tRow.appendChild(open.label);
-    pop.appendChild(tRow);
+    pop.appendChild(grid);
 
     pop.appendChild(SB.el('div', 'box-label', 'the building — every room shares this'));
     pop.appendChild(shared);
@@ -26570,12 +26631,9 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     const acts = SB.el('div', 'pp-actions');
     const go = SB.el('button', 'tb on wp-build', 'Build');
     go.onclick = function () {
-      const made = W.build(P(), site, {
-        conference: parseInt(rooms.value, 10) || 0,
-        office: office.box.checked,
-        open: open.box.checked,
-        shared: shared.value
-      });
+      const opts = { shared: shared.value };
+      W.ROOMS.forEach(function (r) { opts[r.role] = parseInt(counts[r.role].value, 10) || 0; });
+      const made = W.build(P(), site, opts);
       pop.remove();
       SB.app.changed(true);
       filter = 'place'; query = ''; if (searchEl) searchEl.value = '';
@@ -26887,6 +26945,31 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
         SB.Board.refreshPromptStale();
       });
       fields.appendChild(sh);
+
+      /* more rooms later, rolled the same way as Build's */
+      const add = SB.el('div', 'site-add');
+      const pickRoom = document.createElement('select');
+      pickRoom.className = 'site-add-role';
+      SB.Workplace.ROOMS.forEach(function (r) {
+        const o = document.createElement('option');
+        o.value = r.role; o.textContent = r.one;
+        pickRoom.appendChild(o);
+      });
+      const addBtn = SB.el('button', 'mini site-add-go', '+ add room');
+      addBtn.title = 'Roll another room in this workplace. It shares the building above.';
+      addBtn.onclick = function () {
+        const made = SB.Workplace.addRoom(p, per, pickRoom.value);
+        if (!made) return;
+        SB.app.changed(true);
+        renderRefs();
+        setStatus('added ' + made.name + ' to ' + (per.name || 'the workplace') + '.');
+        const card = root && root.querySelector('.persona[data-id="' + made.id + '"]');
+        if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      };
+      add.appendChild(SB.el('span', 'box-label', 'add a room'));
+      add.appendChild(pickRoom);
+      add.appendChild(addBtn);
+      fields.appendChild(add);
     } else if (site) {
       const inh = SB.el('div', 'site-inherit');
       inh.appendChild(SB.el('div', 'site-inherit-text', site.site.shared || '(the building has no description yet)'));
@@ -26924,8 +27007,8 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     if (site) wrap.classList.add(site === per ? 'site-home' : 'in-site');
 
     /* ---- description ---- */
-    const descLabel = SB.el('div', 'box-label', site && site !== per ? 'this room — on top of the building'
-      : site ? 'the reception itself' : kind.descLabel);
+    const descLabel = SB.el('div', 'box-label', site && site !== per ? 'this ' + ((SB.Workplace.room(per.siteRole) || {}).one || 'room') + ' — on top of the building'
+      : site ? 'the reception itself — the main location' : kind.descLabel);
     fields.appendChild(descLabel);
     const d = document.createElement('textarea');
     /* Dice, no writer call: instant, and it works while Copilot is a mailbox

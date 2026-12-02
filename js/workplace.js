@@ -9,7 +9,8 @@
  *
  *   - the RECEPTION is the main location. It carries `site` — the company and
  *     the building's shared description (floor, ceiling, palette, windows).
- *   - every ROOM (conference rooms, a private office, an open-plan floor) carries
+ *   - every ROOM (conference rooms, huddle spaces, executive and private
+ *     offices, open-plan floors — see ROOMS) carries
  *     `siteId` pointing at the reception, and only its own description.
  *
  * SB.Personas.describe() joins the two whenever a description is read for a
@@ -111,7 +112,7 @@
       'A large double-height lobby: a long stone reception desk, a backlit company-name wall, a seating area of designer sofas.'
     ],
     conference: [
-      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'A small conference room for six: a rectangular table, six chairs, a wall-mounted screen at one end.',
       'A conference room for eight to ten: a long rectangular table, matching mesh-back chairs, a large wall-mounted screen with a video bar at one end, a whiteboard on the side wall.',
       'A conference room for eight to ten: a long rectangular table, matching mesh-back chairs, a large wall-mounted screen with a video bar at one end, a whiteboard on the side wall.',
       'A conference room for eight to ten: a long rectangular table, matching mesh-back chairs, a large wall-mounted screen with a video bar at one end, a whiteboard on the side wall.',
@@ -132,7 +133,23 @@
       'A private office with one window: a desk facing the door, two guest chairs, a bookshelf, a few framed photos.',
       'A private office with one window: a desk facing the door, two guest chairs, a bookshelf, a few framed photos.',
       'A private office with one window: a desk facing the door, two guest chairs, a bookshelf, a few framed photos.',
-      'A corner office with windows on two walls: a large desk, a small round meeting table with four chairs, a low credenza.'
+      'A small private office: a desk against the wall, a task chair, one guest chair, a coat hook on the back of the door.'
+    ],
+    huddle: [
+      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'An open huddle nook off the main floor: a high table, four stools, a wall-mounted screen, felt acoustic panels.',
+      'A soft-seating huddle space: two small sofas facing each other, a low table, a screen on a rolling stand.'
+    ],
+    exec: [
+      'An executive office with one large window: a wide wooden desk, a high-backed leather chair, two guest chairs, a bookshelf.',
+      'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
+      'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
+      'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
+      'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
+      'A large corner executive suite: a broad desk in front of floor-to-ceiling windows, a leather sofa and armchairs around a coffee table, a sideboard with a few awards.'
     ],
     open: [
       'An open-plan floor of cubicles with chest-high fabric partitions, one desk and monitor in each.',
@@ -143,6 +160,18 @@
       'An open-plan floor of hot desks with no fixed seats, a wall of lockers, two glass phone booths and a lounge corner with sofas.'
     ]
   };
+
+  /* The rooms a workplace can hold, in the order they are listed and built.
+     `def` is how many Build starts with (conference is rolled: TABLES.rooms);
+     `walls` adds a glass-or-solid roll for rooms with a door onto a corridor. */
+  const ROOMS = [
+    { role: 'conference', label: 'Conference rooms', one: 'conference room', name: 'conference room', max: 3, walls: true },
+    { role: 'huddle', label: 'Huddle spaces', one: 'huddle space', name: 'huddle space', max: 3, def: 1 },
+    { role: 'exec', label: 'Executive offices', one: 'executive office', name: 'executive office', max: 3, def: 1 },
+    { role: 'office', label: 'Private offices', one: 'private office', name: 'private office', max: 3, def: 1 },
+    { role: 'open', label: 'Open offices', one: 'open office', name: 'open office', max: 2, def: 1 }
+  ];
+  function room(role) { return ROOMS.filter(function (r) { return r.role === role; })[0] || null; }
 
   /* rng is Math.random unless a test hands in its own. */
   function die(n, rng) { return Math.min(n, 1 + Math.floor((rng || Math.random)() * n)); }
@@ -185,30 +214,66 @@
     return SITE_TRAITS.map(function (k) { return pickOf(k, d).label; }).join(' · ');
   }
 
+  /* The company's short name: the first word that is not an article —
+     "The Acme Group" is Acme, not The. */
+  function shortName(company) {
+    const words = String(company || '').split(/\s+/).filter(Boolean);
+    return words.filter(function (w) { return !/^(the|a|an)$/i.test(w); })[0] || words[0] || 'Office';
+  }
+
+  /* How many of a room Build makes. A number is a count; true/false (the old
+     tick boxes) mean the default or none. */
+  function countOf(site, r, opts) {
+    const v = opts[r.role];
+    let n = typeof v === 'number' ? v : v === false ? 0
+      : r.role === 'conference' ? TABLES.rooms[site.dice.rooms - 1] : r.def;
+    if (v === true && !n) n = 1;
+    return Math.max(0, Math.min(r.max, n | 0));
+  }
+
+  function roomText(r, rng) {
+    return TABLES[r.role][d6(rng) - 1] + (r.walls ? ' ' + TABLES.walls[d6(rng) - 1] : '');
+  }
+
   /* What Build makes, before it is made: one entry per card. */
   function plan(site, opts, rng) {
     opts = opts || {};
-    /* the first word that is not an article: "The Acme Group" is Acme, not The */
-    const words = site.company.split(/\s+/).filter(Boolean);
-    const short = words.filter(function (w) { return !/^(the|a|an)$/i.test(w); })[0] || words[0] || 'Office';
-    const n = Math.max(0, Math.min(3, opts.conference == null ? TABLES.rooms[site.dice.rooms - 1] : opts.conference));
+    const short = shortName(site.company);
     const out = [{
       role: 'reception', name: short + ' reception',
       description: TABLES.reception[d6(rng) - 1]
     }];
-    for (let i = 0; i < n; i++) {
-      out.push({
-        role: 'conference', name: short + ' conference room' + (n > 1 ? ' ' + 'ABC'.charAt(i) : ''),
-        description: TABLES.conference[d6(rng) - 1] + ' ' + TABLES.walls[d6(rng) - 1]
-      });
-    }
-    if (opts.office !== false) {
-      out.push({ role: 'office', name: short + ' private office', description: TABLES.office[d6(rng) - 1] });
-    }
-    if (opts.open !== false) {
-      out.push({ role: 'open', name: short + ' open office', description: TABLES.open[d6(rng) - 1] });
-    }
+    ROOMS.forEach(function (r) {
+      const n = countOf(site, r, opts);
+      for (let i = 0; i < n; i++) {
+        out.push({
+          role: r.role, name: short + ' ' + r.name + (n > 1 ? ' ' + 'ABCDEFGH'.charAt(i) : ''),
+          description: roomText(r, rng)
+        });
+      }
+    });
     return out;
+  }
+
+  /* One more room, added later from the main location's card. Rolled the
+     same way, named after the company, never repeating a name on the board. */
+  function addRoom(p, home, role, rng) {
+    const r = room(role);
+    if (!r || !home || !home.site) return null;
+    const taken = {};
+    SB.Personas.all(p).forEach(function (x) { taken[String(x.name || '').toLowerCase()] = 1; });
+    const base = shortName(home.site.company) + ' ' + r.name;
+    let name = base;
+    if (taken[name.toLowerCase()] || taken[(base + ' a').toLowerCase()]) {
+      for (let i = 1; ; i++) {
+        name = base + ' ' + (i < 26 ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.charAt(i) : i + 1);
+        if (!taken[name.toLowerCase()]) break;
+      }
+    }
+    const per = SB.Personas.add(p, { kind: 'place', name: name, description: roomText(r, rng) });
+    per.siteId = home.id;
+    per.siteRole = r.role;
+    return per;
   }
 
   /* Make the cards. `shared` is the building text as it stood when Build was
@@ -227,7 +292,7 @@
       return list.some(function (c) { return taken[c.name.toLowerCase()]; });
     };
     if (clash(cards)) {
-      const short = cards[0].name.replace(/ reception$/, '');
+      const short = shortName(site.company);
       cards.forEach(function (c) { c.name = site.company + c.name.slice(short.length); });
       for (let n = 2; clash(cards); n++) {
         cards.forEach(function (c) { c.name = c.name.replace(/( \d+)?$/, ' ' + n); });
@@ -250,9 +315,9 @@
   }
 
   SB.Workplace = {
-    TABLES: TABLES, WORD1: WORD1, WORD2: WORD2, SITE_TRAITS: SITE_TRAITS,
-    rollSite: rollSite, reroll: reroll, sharedText: sharedText, summary: summary,
-    plan: plan, build: build
+    TABLES: TABLES, WORD1: WORD1, WORD2: WORD2, SITE_TRAITS: SITE_TRAITS, ROOMS: ROOMS,
+    room: room, rollSite: rollSite, reroll: reroll, sharedText: sharedText, summary: summary,
+    plan: plan, build: build, addRoom: addRoom, countOf: countOf
   };
 
 })(window.SB);
