@@ -147,7 +147,117 @@
     return w;
   }
 
+  /* Measured, where the export runs in a browser that has Segoe UI: the
+   * per-character guess above stacked three pessimisms (wide letters, a fifth
+   * of every line wasted, a tall line) and cut descriptions to half the box
+   * PowerPoint gave them (2026-12-02). A canvas measures the real face, and
+   * the wrap below breaks on words the way PowerPoint does; 4% over on width
+   * is the margin left for PowerPoint's own rounding. Full-width text still
+   * goes by the em table, since PowerPoint's fallback face is not the
+   * browser's. No canvas (Node, the tests) keeps the guess. */
+  const FULL = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]|[\ud800-\udbff]/;
+  let MEASURE;
+  function measurer() {
+    if (MEASURE !== undefined) return MEASURE;
+    MEASURE = null;
+    try {
+      if (typeof document === 'undefined' || !document.createElement) return MEASURE;
+      const cx = document.createElement('canvas').getContext('2d');
+      if (!cx || !cx.measureText) return MEASURE;
+      const probe = 'mmmmmiiiiiWWWWW.,;';
+      cx.font = '100px monospace';
+      const mono = cx.measureText(probe).width;
+      cx.font = '100px "Segoe UI", monospace';
+      if (Math.abs(cx.measureText(probe).width - mono) < 1) return MEASURE;   // no Segoe UI here
+      const memo = new Map();
+      MEASURE = function (t, r) {
+        const key = (r.b ? 'b' : '') + (r.i ? 'i' : '') + '|' + t;
+        let w = memo.get(key);
+        if (w === undefined) {
+          if (FULL.test(t)) w = ems(t) * (r.b ? 1.06 : 1);
+          else {
+            cx.font = (r.i ? 'italic ' : '') + (r.b ? 'bold ' : '') + '100px "Segoe UI"';
+            w = cx.measureText(t).width / 100 * 1.04;
+          }
+          memo.set(key, w);
+        }
+        return w;
+      };
+    } catch (e) { MEASURE = null; }
+    return MEASURE;
+  }
+
+  /* Greedy word wrap of one paragraph into lines `perLine` ems wide, the way
+   * PowerPoint breaks: on spaces, a trailing space hanging past the edge, a
+   * word longer than a line broken where it runs out. */
+  function wrap(pa, perLine, m) {
+    const toks = [];
+    pa.runs.forEach(function (r, ri) {
+      (String(r.t).match(/\s+|\S+\s*/g) || []).forEach(function (t) {
+        const core = t.replace(/\s+$/, '');
+        toks.push({ ri: ri, t: t, core: core ? m(core, r) : 0, full: m(t, r) });
+      });
+    });
+    let lines = 1, x = 0;
+    for (let i = 0; i < toks.length; i++) {
+      const k = toks[i];
+      if (!k.core && !x) continue;                         // a space at the start of a line
+      if (x > 0 && x + k.core > perLine) { lines++; x = 0; }
+      if (k.core > perLine) {                              // one word wider than the box
+        const more = Math.ceil(k.core / perLine) - 1;
+        lines += more;
+        x = k.core - more * perLine;
+        x += k.full - k.core;
+      } else x += k.full;
+    }
+    return lines;
+  }
+
+  /* `pa` cut, on a word, to what fits in `max` lines, ending in an ellipsis. */
+  function cutWrapped(pa, perLine, m, max) {
+    const toks = [];
+    pa.runs.forEach(function (r, ri) {
+      (String(r.t).match(/\s+|\S+\s*/g) || []).forEach(function (t) {
+        toks.push({ ri: ri, t: t, r: r });
+      });
+    });
+    /* the longest run of whole words that wraps to `max` lines with the
+       ellipsis on the end */
+    let lo = 0, hi = toks.length;
+    const fits = function (n) {
+      const runs = build(n);
+      if (!runs) return true;
+      const probe = Object.assign({}, pa, { runs: runs });
+      return wrap(probe, perLine, m) <= max;
+    };
+    const build = function (n) {
+      const runs = [];
+      for (let i = 0; i < n; i++) {
+        const k = toks[i];
+        const last = runs[runs.length - 1];
+        if (last && last.ri === k.ri) last.t += k.t;
+        else runs.push({ ri: k.ri, t: k.t });
+      }
+      if (!runs.length) return null;
+      const out = runs.map(function (x) { return Object.assign({}, pa.runs[x.ri], { t: x.t }); });
+      const tail = out[out.length - 1];
+      out[out.length - 1] = Object.assign({}, tail, { t: tail.t.replace(/[\s,.;:–—-]+$/, '') + '…' });
+      return out;
+    };
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (fits(mid)) lo = mid; else hi = mid - 1;
+    }
+    const runs = build(lo);
+    if (!runs) return null;
+    const text = runs.map(function (r) { return r.t; }).join('');
+    if (!/[\p{L}\p{N}]/u.test(text.replace(/…$/, ''))) return null;
+    return Object.assign({}, pa, { runs: runs.filter(function (r) { return r.t; }) });
+  }
+
   function lineCount(pa, wPt) {
+    const m = measurer();
+    if (m) return wrap(pa, wPt / pa.size, m);
     const perLine = wPt / pa.size;                         // ems a line holds
     const w = pa.runs.reduce(function (n, r) { return n + ems(r.t) * (r.b ? 1.06 : 1); }, 0);
     /* word wrap wastes the end of every line; a fifth of a line is plenty */
@@ -172,7 +282,9 @@
       }
       /* Cut the last paragraph that fits at all, on a word, and stop. A run
          list is cut from its end, so the bold code at the front survives. */
-      const cut = cutTo(pa, left * (wPt / pa.size) * 0.85 - 1.2);
+      const m = measurer();
+      const cut = (m && cutWrapped(pa, wPt / pa.size, m, left)) ||
+        cutTo(pa, left * (wPt / pa.size) * 0.85 - 1.2);
       if (cut) out.push(cut);
       else markCut(out);
       break;

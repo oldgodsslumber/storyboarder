@@ -662,6 +662,67 @@
     return css.filter(Boolean).join('');
   }
 
+  /* Words fill the box they are given. The presets' line counts are only the
+   * fallback a sheet starts from: a fixed count cut a description to three
+   * lines in a box with room for eight (2026-12-02). Once the sheet is laid
+   * out, every card's text boxes are let go, measured, and clamped to whole
+   * lines of the space the cell actually has. When script and description
+   * both overflow, the shorter one keeps all of itself if it can (water
+   * filling), so a two-line script is not shaved to one to give the
+   * description a line more. Runs in the sheet itself: on write, again once
+   * the frames have decoded, and before printing. Cells only -- the shot
+   * list's rows grow with their text and keep their own clamp. */
+  function fitText() {
+    var sides = document.querySelectorAll('.cell, .rcell');
+    for (var s = 0; s < sides.length; s++) {
+      var clips = sides[s].querySelectorAll('.clip');
+      var boxes = [], i;
+      for (i = 0; i < clips.length; i++) {
+        var c = clips[i];
+        c.style.display = 'block';
+        c.style.webkitLineClamp = 'unset';
+        c.parentNode.style.flex = '';
+        c.parentNode.style.height = '';
+        boxes.push(c.parentNode);
+      }
+      if (!boxes.length) continue;
+      var over = false, room = 0, info = [];
+      for (i = 0; i < boxes.length; i++) {
+        var b = boxes[i], cs = getComputedStyle(b);
+        var pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) +
+          parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+        var ccs = getComputedStyle(clips[i]);
+        var lh = parseFloat(ccs.lineHeight) || parseFloat(ccs.fontSize) * 1.45;
+        var h = b.getBoundingClientRect().height;
+        var need = clips[i].scrollHeight + pad;
+        if (need > h + 1) over = true;
+        room += h;
+        info.push({ b: b, c: clips[i], pad: pad, lh: lh, need: need, give: 0 });
+      }
+      if (!over) continue;
+      /* water filling: the smallest asks are met in full, the rest share */
+      var left = info.slice().sort(function (x, y) { return x.need - y.need; });
+      var pool = room;
+      for (i = 0; i < left.length; i++) {
+        var share = pool / (left.length - i);
+        left[i].give = Math.min(left[i].need, share);
+        pool -= left[i].give;
+      }
+      for (i = 0; i < info.length; i++) {
+        var it = info[i];
+        it.b.style.flex = '0 0 ' + it.give + 'px';
+        it.b.style.height = it.give + 'px';
+        if (it.need <= it.give + 1) continue;
+        var n = Math.floor((it.give - it.pad) / it.lh + 0.02);
+        if (n < 1) n = 1;
+        it.c.style.display = '-webkit-box';
+        it.c.style.webkitLineClamp = String(n);
+      }
+    }
+  }
+  const FIT = 'var sbFit=' + fitText.toString() + ';sbFit();' +
+    'window.addEventListener("load",sbFit);window.addEventListener("beforeprint",sbFit);';
+
   /* Printing before the frames have decoded is what produced a sheet of
    * collapsed images, so wait for them. */
   const READY = 'window.addEventListener("load",function(){' +
@@ -704,12 +765,12 @@
       return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + SB.esc(p.name) +
         ' \u2014 ' + (o.doc === 'both' ? 'storyboard and references' : 'references') +
         '</title><style>' + css + '</style></head><body>' + body +
-        (o.silent ? '' : '<script>' + READY + '<\/script>') + '</body></html>';
+        '<script>' + FIT + (o.silent ? '' : READY) + '<\/script></body></html>';
     }
     const built = boardPages(o);
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + SB.esc(p.name) +
       ' \u2014 storyboard</title><style>' + built.css + '</style></head><body>' + built.html +
-      (o.silent ? '' : '<script>' + READY + '<\/script>') + '</body></html>';
+      '<script>' + FIT + (o.silent ? '' : READY) + '<\/script></body></html>';
   }
 
   /* Both halves carry rules for .page, .grid, .frame and .meta, and the shapes

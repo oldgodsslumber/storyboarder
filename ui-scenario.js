@@ -317,11 +317,67 @@
             after: function (d) {
               if (!pr.desc) return;                          // 0 means print the lot
               var clip = d.querySelector('.desc .clip');
-              t(pr.id + ': long text is clamped, not spilled',
-                clip !== null && getComputedStyle(clip).webkitLineClamp !== 'none',
-                clip ? getComputedStyle(clip).webkitLineClamp : 'no .desc');
+              var spilt = [].filter.call(d.querySelectorAll('.cell .desc'), function (bx) {
+                var cl = bx.querySelector('.clip');
+                return getComputedStyle(cl).webkitLineClamp === 'none' &&
+                  cl.getBoundingClientRect().bottom > bx.getBoundingClientRect().bottom + 1;
+              }).length;
+              t(pr.id + ': long text is clamped or fits, never spilled', clip !== null && spilt === 0,
+                spilt + ' spilled');
+              /* and clamped to the box it has, not a fixed count: no card
+                 leaves a line's worth of empty room under a cut description */
+              var slack = 0, worst = 0;
+              [].forEach.call(d.querySelectorAll('.cell'), function (cell) {
+                var side = cell.querySelector('.side') || cell;
+                var last = side.lastElementChild;
+                if (!last || !last.querySelector('.clip')) return;
+                var cl = last.querySelector('.clip');
+                if (getComputedStyle(cl).webkitLineClamp === 'none') return;
+                var lh = parseFloat(getComputedStyle(cl).lineHeight);
+                var gap = side.getBoundingClientRect().bottom - cl.getBoundingClientRect().bottom;
+                if (gap > lh + 8) { slack++; worst = Math.max(worst, Math.round(gap / lh)); }
+              });
+              t(pr.id + ': a cut description fills its box', slack === 0,
+                slack + ' cards with up to ' + worst + ' empty lines');
             }
           });
+        });
+
+        /* The deck cuts a caption to the box PowerPoint gives it -- measured
+           against the real face here, where a browser can lay it out: what is
+           kept must fit, and must not leave lines of the box empty. */
+        SB.Pptx.PRESETS.forEach(function (ppr) {
+          var g = SB.Pptx.grid(ppr, { slideFooter: true });
+          var cap = g.boxes[0].cap;
+          var long = 'The lead crosses the busy open-plan floor, coffee in one hand and a folder in the other, ' +
+            'weaving between bench desks while two colleagues glance up from their monitors and a third waves ' +
+            'her over to the glass conference room, where the client is already waiting by the window. ';
+          var paras = [{ size: ppr.meta, runs: [{ t: '1A', b: true }, { t: '  WIDE', color: '666666' }] },
+            { size: ppr.body, runs: [{ t: long + long + long }] }];
+          var out = SB.Pptx.fit(paras, cap.w, cap.h);
+          var box = document.createElement('div');
+          box.style.cssText = 'position:fixed;left:-9999px;top:0;font-family:"Segoe UI";' +
+            'width:' + (cap.w / 12700 - 7.2) + 'pt;line-height:1.33;white-space:pre-wrap';
+          out.forEach(function (pa) {
+            var d = document.createElement('div');
+            d.style.fontSize = pa.size + 'pt';
+            pa.runs.forEach(function (r) {
+              var s = document.createElement('span');
+              s.textContent = r.t;
+              if (r.b) s.style.fontWeight = 'bold';
+              d.appendChild(s);
+            });
+            box.appendChild(d);
+          });
+          document.body.appendChild(box);
+          var usedPt = box.getBoundingClientRect().height * 0.75;
+          var roomPt = cap.h / 12700 - 7.2;
+          box.remove();
+          var kept = out.length > 1 ? out[1].runs.map(function (r) { return r.t; }).join('').length : 0;
+          t('deck ' + ppr.id + ': a long description fits its caption box',
+            usedPt <= roomPt + 0.5, Math.round(usedPt) + 'pt in ' + Math.round(roomPt) + 'pt');
+          t('deck ' + ppr.id + ': and fills it, not cut lines short of the bottom',
+            roomPt - usedPt < ppr.body * 1.33 * 1.6, Math.round(roomPt - usedPt) + 'pt empty, ' + kept + ' characters kept');
         });
 
         // scene page breaks: a sheet may never mix two scenes

@@ -3757,7 +3757,7 @@ console.log('\n— the reference sheets —');
   SB.app = { project: p, changed: function () { } };
   const board = SB.Pdf.html({ doc: 'board', silent: true });
   eq(/<div class="rf">/.test(board), false, 'printing the board prints only the board');
-  eq(/rcell/.test(board), false, 'with no reference cells in it');
+  eq(/class="rcell"/.test(board), false, 'with no reference cells in it');
   eq(SB.Pdf.layout({ doc: 'board' }).refs, 0, 'and it does not count references');
 
   /* A board blocked in 3D and not rendered yet printed every card as "no frame" */
