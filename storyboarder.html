@@ -1610,7 +1610,7 @@ body.stock-dragging .frame{outline:1px dashed color-mix(in srgb, var(--accent) 5
 </style>
 </head>
 <body>
-<script>window.SB_BUILD = "2026-12-02 19:30 · e1f2533+";</script>
+<script>window.SB_BUILD = "2026-12-02 19:34 · eeb6940+";</script>
 
 <div id="app">
 
@@ -27354,25 +27354,27 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     }
     head.appendChild(usedEl);
 
-    const del = SB.el('button', 'mini danger', '✕');
-    del.title = 'Remove this and take it off every shot';
-    del.onclick = function () {
-      /* This cannot be undone — structural changes are deliberately outside the
-         undo stack — and it takes more with it than the cards it is on. */
-      const frames = SB.Personas.imagesOf(per).length + SB.Personas.retiredOf(per).length;
-      const marked = markedIn(per.id);
-      const takes = [];
-      if (used) takes.push('comes off ' + used + ' card' + (used === 1 ? '' : 's'));
-      if (frames) takes.push('deletes ' + frames + ' reference image' + (frames === 1 ? '' : 's'));
-      if (marked) takes.push(marked + ' description' + (marked === 1 ? '' : 's') +
-        ' will keep the name as plain text');
-      if (!confirm('Remove “' + (per.name || kind.one) + '”?' +
-        (takes.length ? '\n\nIt ' + takes.join(', ') + '.' : '') +
-        '\n\nThis cannot be undone.')) return;
+    /* Asked in the card, the way a board card asks: the button becomes the
+       question, a second click does it (2026-12-02 — this was a confirm()
+       pop-up, the one place in the app that still stopped everything to ask).
+       It cannot be undone — structural changes are deliberately outside the
+       undo stack — and it takes more with it than the cards it is on, so the
+       question says what. The card is redrawn on every change, so these counts
+       are current. */
+    const del = SB.el('button', 'mini danger persona-del', '✕');
+    const frameCount = SB.Personas.imagesOf(per).length + SB.Personas.retiredOf(per).length;
+    const marked = markedIn(per.id);
+    const takes = [];
+    if (used) takes.push('off ' + used + ' card' + (used === 1 ? '' : 's'));
+    if (frameCount) takes.push(frameCount + ' image' + (frameCount === 1 ? '' : 's'));
+    del.title = 'Remove this and take it off every shot' +
+      (marked ? ' (' + marked + ' description' + (marked === 1 ? '' : 's') + ' keep the name as plain text)' : '') +
+      '. Cannot be undone.';
+    SB.armButton(del, 'remove' + (takes.length ? ' — ' + takes.join(', ') : '') + '? no undo', function () {
       SB.Personas.remove(p, per.id);
       SB.app.changed(true);
       render();
-    };
+    });
     head.appendChild(del);
     wrap.appendChild(head);
 

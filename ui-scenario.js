@@ -1116,6 +1116,24 @@
         rollBox.value = per2.description;
       }
 
+      // removing a subject asks inside its card, like a board card, never a pop-up
+      {
+        const gone = SB.Personas.add(P(), { kind: 'thing', name: 'Doomed Mug', description: 'A mug.' });
+        SB.app.changed(true);
+        document.querySelector('.lib-tabs button[data-kind="all"]').click();
+        const cw = window.confirm;
+        let popped = 0;
+        window.confirm = function () { popped++; return true; };
+        let x = document.querySelector('.lib-refs .persona[data-id="' + gone.id + '"] .persona-del');
+        x.click();
+        t('the first click asks in the card', x.classList.contains('arm') && /remove/.test(x.textContent) &&
+          !!SB.Personas.find(P(), gone.id), x.textContent);
+        x.click();
+        t('the second click removes it', !SB.Personas.find(P(), gone.id), '');
+        t('and no pop-up was opened', popped === 0, popped);
+        window.confirm = cw;
+      }
+
       // write every unwritten reference prompt at once
       {
         const libP = P();
