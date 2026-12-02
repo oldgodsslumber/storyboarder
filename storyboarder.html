@@ -1610,7 +1610,7 @@ body.stock-dragging .frame{outline:1px dashed color-mix(in srgb, var(--accent) 5
 </style>
 </head>
 <body>
-<script>window.SB_BUILD = "2026-12-02 14:22 · 8a98ef8+";</script>
+<script>window.SB_BUILD = "2026-12-02 14:37 · a0cdbce+";</script>
 
 <div id="app">
 
@@ -3699,7 +3699,7 @@ window.SB = window.SB || {};
   const collecting = [];     // asks not yet posted: { job, resolve, reject }
   const sending = [];        // chunks whose POST has not come back: { items, cancelled }
   const waiting = {};        // job id → { resolve, reject, at }
-  let collectTimer = null, pollTimer = null, failures = 0;
+  let collectTimer = null, pollTimer = null, failures = 0, authFailed = false;
   let polling = false, pollAgain = false;
 
   function waitingIds() { return Object.keys(waiting); }
@@ -3736,33 +3736,45 @@ window.SB = window.SB || {};
     /* the server takes 50 per POST */
     const chunks = [];
     for (let i = 0; i < batch.length; i += 50) chunks.push(batch.slice(i, i + 50));
-    chunks.forEach(function (chunk) {
-      /* Tracked while the POST is out, so the banner and "Cancel all" can see
-         these jobs — they were in neither list until the server answered. */
+    /* All tracked from the start, so the banner and "Cancel all" see every
+       job — but POSTed one after another. Sent at once, chunks that together
+       crossed the server's waiting-job limit each saw the others land and
+       every one backed out; one at a time, only the overflow is refused. */
+    const sends = chunks.map(function (chunk) {
       const s = { items: chunk, cancelled: false };
       sending.push(s);
-      const done = function () { const i = sending.indexOf(s); if (i >= 0) sending.splice(i, 1); };
-      call('POST', '/api/jobs', {
-        jobs: chunk.map(function (x) { return Object.assign({ batch: stamp }, x.job); })
-      }).then(function (r) {
-        done();
-        const ids = (r && r.ids) || [];
-        /* cancelled while in flight: the callers were told already; the
-           server's copies go now, or Copilot would write them for nobody */
-        if (s.cancelled) { forget(ids.filter(Boolean)); paint(); return; }
-        chunk.forEach(function (x, i) {
-          if (!ids[i]) { x.reject(cerr('storyboarder-mcp did not take this job.')); return; }
-          waiting[ids[i]] = { resolve: x.resolve, reject: x.reject, at: Date.now() };
-        });
-        paint();
-        schedule(true);
-      }).catch(function (e) {
-        done();
-        if (!s.cancelled) chunk.forEach(function (x) { x.reject(e); });
-        paint();
-      });
+      return s;
     });
+    sends.reduce(function (prev, s) {
+      return prev.then(function () { return post(s, stamp); });
+    }, Promise.resolve());
     paint();
+  }
+
+  function post(s, stamp) {
+    const chunk = s.items;
+    const done = function () { const i = sending.indexOf(s); if (i >= 0) sending.splice(i, 1); };
+    /* cancelled before its turn: never sent */
+    if (s.cancelled) { done(); paint(); return Promise.resolve(); }
+    return call('POST', '/api/jobs', {
+      jobs: chunk.map(function (x) { return Object.assign({ batch: stamp }, x.job); })
+    }).then(function (r) {
+      done();
+      const ids = (r && r.ids) || [];
+      /* cancelled while in flight: the callers were told already; the
+         server's copies go now, or Copilot would write them for nobody */
+      if (s.cancelled) { forget(ids.filter(Boolean)); paint(); return; }
+      chunk.forEach(function (x, i) {
+        if (!ids[i]) { x.reject(cerr('storyboarder-mcp did not take this job.')); return; }
+        waiting[ids[i]] = { resolve: x.resolve, reject: x.reject, at: Date.now() };
+      });
+      paint();
+      schedule(true);
+    }).catch(function (e) {
+      done();
+      if (!s.cancelled) chunk.forEach(function (x) { x.reject(e); });
+      paint();
+    });
   }
 
   function schedule(soon) {
@@ -3805,15 +3817,16 @@ window.SB = window.SB || {};
     const chunks = [];
     for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
     const collected = [];
-    let failed = 0;
+    let failed = 0, auth = false;
     /* each chunk on its own: one failing no longer throws away what the
        others brought back */
     Promise.all(chunks.map(function (c) {
       return call('GET', '/api/jobs?ids=' + c.map(encodeURIComponent).join(','))
         .then(function (r) { settle(r, collected); })
-        .catch(function () { failed++; });
+        .catch(function (e) { failed++; if (e && (e.status === 401 || e.status === 403)) auth = true; });
     })).then(function () {
       failures = failed ? failures + 1 : 0;   // keep trying: the jobs are safe on the server for a day
+      authFailed = auth;
       forget(collected);
       polling = false;
       paint();
@@ -3844,7 +3857,10 @@ window.SB = window.SB || {};
   /* A closed tab cannot collect its answers, so it withdraws its jobs rather
    * than leave Copilot writing for nobody. */
   if (typeof window !== 'undefined' && window.addEventListener) {
-    window.addEventListener('pagehide', function () {
+    window.addEventListener('pagehide', function (ev) {
+      /* kept for the Back button, the page comes back and polls again —
+         withdrawing its jobs then failed every one of them */
+      if (ev && ev.persisted) return;
       const ids = waitingIds();
       if (!ids.length || !ready()) return;
       try {
@@ -3854,6 +3870,9 @@ window.SB = window.SB || {};
       } catch (e) { }
     });
     if (typeof document !== 'undefined' && document.addEventListener) {
+      window.addEventListener('pageshow', function (ev) {
+        if (ev && ev.persisted && waitingIds().length) schedule(true);
+      });
       document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'visible' && waitingIds().length) schedule(true);
       });
@@ -3881,7 +3900,12 @@ window.SB = window.SB || {};
         ' waiting for Copilot. In Copilot, say '));
       msg.appendChild(SB.el('b', null, '“' + PHRASE + '”'));
       msg.appendChild(document.createTextNode('.'));
-      if (failures >= 3) msg.appendChild(SB.el('span', 'copilot-warn', ' Can’t reach storyboarder-mcp — still trying.'));
+      if (authFailed) {
+        msg.appendChild(SB.el('span', 'copilot-warn', ' storyboarder-mcp refused the board token — check it in ' +
+          'Settings → API → Microsoft 365 Copilot.'));
+      } else if (failures >= 3) {
+        msg.appendChild(SB.el('span', 'copilot-warn', ' Can’t reach storyboarder-mcp — still trying.'));
+      }
     }
     bar.appendChild(msg);
     const copy = SB.el('button', 'mini', 'Copy phrase');
@@ -11540,6 +11564,8 @@ window.SB = window.SB || {};
     if (!per) return;
     const bake = function (x, shared) {
       x.description = [String(x.description || '').trim(), shared].filter(Boolean).join(' ');
+      /* remembered, so joining a workplace again does not add it twice */
+      if (shared) x.bakedShared = shared; else delete x.bakedShared;
       touch(x);
     };
     if (per.site) {
@@ -12777,23 +12803,43 @@ window.SB = window.SB || {};
   /* a site built before a trait existed reads that trait's middle face */
   function pickOf(trait, dice) { return TABLES[trait][((dice && dice[trait]) || 3) - 1]; }
 
+  /* "the Acme Group", but "The Acme Group" as typed, not "the The Acme Group" */
+  function theCo(company) { return /^the\s/i.test(company) ? company : 'the ' + company; }
+
   /* The building, written once: what every room in it shares. */
   function sharedText(site) {
     const d = site.dice;
     const b = pickOf('building', d);
     const at = pickOf('setting', d);
-    return 'Part of the ' + site.company + ' offices, in ' + b.text + ' ' + at.text + '. ' +
+    return 'Part of ' + theCo(site.company) + ' offices, in ' + b.text + ' ' + at.text + '. ' +
       pickOf('fitout', d).text + ' ' + pickOf('style', d).text + ' ' +
       'Accent colour ' + pickOf('accent', d).text + ', on chairs, a feature wall and the signage. ' +
       'Floor of ' + pickOf('floor', d).text + '; ' + pickOf('ceiling', d).text + '. ' +
       'Windows: ' + b.windows + (b.high ? ' looking down on ' + at.below : ' looking out on ' + at.view) + '.';
   }
 
-  /* The outside of the building, for an establishing shot. Written from the
-     dice, not from the building text: floors and ceilings are no use out here. */
-  function exteriorText(site) {
-    return pickOf('setting', site.dice).outside + ' ' + pickOf('building', site.dice).outside +
-      ' A sign with the ' + site.company + ' name by the entrance.';
+  /* The outside of the building, for an establishing shot. Floors and ceilings
+     are no use out here, so it is written from the building and the setting
+     only. Those are read from the building TEXT when it names them — the text
+     is the user's (edited before Build, or later), and a site built before
+     settings existed has no setting die — and from the dice when it does not. */
+  function readOutside(site, shared) {
+    const d = Object.assign({}, site.dice);
+    const t = String(shared == null ? '' : shared).toLowerCase();
+    if (t) {
+      const bld = /warehouse/.test(t) ? 6 : /high-rise|tower/.test(t) ? 5 : /mid-rise/.test(t) ? 2
+        : /two-storey|two-story|low-rise|office park/.test(t) ? 1 : 0;
+      const set = /downtown|skyscraper|skyline|in the city/.test(t) ? 1
+        : /campus|suburban/.test(t) ? 5 : /\btown\b/.test(t) ? 3 : 0;
+      if (bld) d.building = bld;
+      if (set) d.setting = set;
+    }
+    return d;
+  }
+  function exteriorText(site, shared) {
+    const d = readOutside(site, shared);
+    return pickOf('setting', d).outside + ' ' + pickOf('building', d).outside +
+      ' A sign with ' + theCo(site.company) + ' name by the entrance.';
   }
 
   function summary(site) {
@@ -12818,8 +12864,8 @@ window.SB = window.SB || {};
     return Math.max(0, Math.min(r.max, n | 0));
   }
 
-  function roomText(r, rng, site) {
-    if (r.outside) return exteriorText(site);
+  function roomText(r, rng, site, shared) {
+    if (r.outside) return exteriorText(site, shared);
     return TABLES[r.role][d6(rng) - 1] + (r.walls ? ' ' + TABLES.walls[d6(rng) - 1] : '');
   }
 
@@ -12836,7 +12882,7 @@ window.SB = window.SB || {};
       for (let i = 0; i < n; i++) {
         out.push({
           role: r.role, name: short + ' ' + r.name + (n > 1 ? ' ' + 'ABCDEFGH'.charAt(i) : ''),
-          description: roomText(r, rng, site)
+          description: roomText(r, rng, site, opts.shared)
         });
       }
     });
@@ -12851,24 +12897,45 @@ window.SB = window.SB || {};
     if (!r || !home || !home.site) return null;
     const taken = {};
     SB.Personas.all(p).forEach(function (x) { taken[String(x.name || '').toLowerCase()] = 1; });
-    const base = shortName(home.site.company) + ' ' + r.name;
-    let name = base;
-    if (taken[name.toLowerCase()] || taken[(base + ' a').toLowerCase()]) {
+    /* The name the workplace was built under: Build may have used the full
+       company name or a number to keep clear of another workplace, and a room
+       added later must carry the same, or it reads as the other company's. */
+    const st = stemOf(home);
+    const base = st.stem + ' ' + r.name;
+    let name = base + st.tag;
+    if (taken[name.toLowerCase()] || taken[(base + ' A' + st.tag).toLowerCase()]) {
       for (let i = 1; ; i++) {
-        name = base + ' ' + (i < 26 ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.charAt(i) : i + 1);
+        name = base + ' ' + (i < 26 ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.charAt(i) : i + 1) + st.tag;
         if (!taken[name.toLowerCase()]) break;
       }
     }
-    const per = SB.Personas.add(p, { kind: 'place', name: name, description: blank ? '' : roomText(r, rng, home.site) });
+    const per = SB.Personas.add(p, { kind: 'place', name: name,
+      description: blank ? '' : roomText(r, rng, home.site, home.site.shared) });
     per.siteId = home.id;
     per.siteRole = r.role;
     return per;
   }
 
-  /* One of every kind of room, rolled. */
+  /* What a workplace's cards are named after: stored at Build; for an older
+     one, read off the reception's name; failing both, the company. */
+  function stemOf(home) {
+    const s = home.site || {};
+    if (s.stem) return { stem: s.stem, tag: s.tag || '' };
+    const m = /^(.*\S) reception( \d+)?$/.exec(String(home.name || ''));
+    if (m) return { stem: m[1], tag: m[2] || '' };
+    return { stem: shortName(s.company), tag: '' };
+  }
+
+  function countIn(p, home, role) {
+    return SB.Personas.roomsOf(p, home).filter(function (x) { return x.siteRole === role; }).length;
+  }
+
+  /* One of every kind of room, rolled — skipping any kind already at its
+     limit (the same limits as Build's counts). */
   function addAll(p, home, rng) {
     if (!home || !home.site) return [];
-    return ROOMS.map(function (r) { return addRoom(p, home, r.role, rng); });
+    return ROOMS.filter(function (r) { return countIn(p, home, r.role) < r.max; })
+      .map(function (r) { return addRoom(p, home, r.role, rng); });
   }
 
   /* The main locations on a board: the places that hold a building. */
@@ -12883,6 +12950,17 @@ window.SB = window.SB || {};
     if (!per || !home || per === home || per.site || !home.site) return false;
     if (SB.Personas.siteOf(p, home) !== home) return false;
     if ((SB.Personas.kindOf ? SB.Personas.kindOf(per).id : per.kind) !== 'place') return false;
+    /* Detached once (or its old reception deleted), it carries a building
+       written into its own text; the building it joins is added on top again,
+       so that copy comes out — as long as it is still the tail, untouched. */
+    const d = String(per.description || '').trim();
+    [per.bakedShared, home.site.shared].some(function (b) {
+      b = String(b || '').trim();
+      if (!b || d.length <= b.length || d.slice(-b.length) !== b) return false;
+      per.description = d.slice(0, d.length - b.length).trim();
+      return true;
+    });
+    delete per.bakedShared;
     per.siteId = home.id;
     if (role && room(role)) per.siteRole = role; else delete per.siteRole;
     SB.Personas.touch(per);
@@ -12892,7 +12970,8 @@ window.SB = window.SB || {};
   /* Make the cards. `shared` is the building text as it stood when Build was
      pressed — the user may have edited it in the popover. */
   function build(p, site, opts, rng) {
-    const cards = plan(site, opts, rng);
+    const cards = plan(site, Object.assign({}, opts, {
+      shared: opts && opts.shared != null ? opts.shared : null }), rng);
     /* An emptied box is an answer: only a building never shown is rolled. */
     const shared = String(opts && opts.shared != null ? opts.shared : sharedText(site)).trim();
     /* Names must not collide with anything already on the board — two
@@ -12916,7 +12995,9 @@ window.SB = window.SB || {};
     cards.forEach(function (c) {
       const per = SB.Personas.add(p, { kind: 'place', name: c.name, description: c.description });
       if (c.role === 'reception') {
-        per.site = { company: site.company, shared: shared, dice: Object.assign({}, site.dice) };
+        const m = /^(.*\S) reception( \d+)?$/.exec(c.name);
+        per.site = { company: site.company, shared: shared, dice: Object.assign({}, site.dice),
+          stem: m ? m[1] : shortName(site.company), tag: m && m[2] ? m[2] : '' };
         home = per;
       } else {
         per.siteId = home.id;
@@ -12931,7 +13012,7 @@ window.SB = window.SB || {};
     TABLES: TABLES, WORD1: WORD1, WORD2: WORD2, SITE_TRAITS: SITE_TRAITS, ROOMS: ROOMS,
     room: room, rollSite: rollSite, reroll: reroll, sharedText: sharedText, exteriorText: exteriorText,
     summary: summary,
-    plan: plan, build: build, addRoom: addRoom, addAll: addAll, roots: roots, join: join, countOf: countOf
+    plan: plan, build: build, addRoom: addRoom, addAll: addAll, countIn: countIn, stemOf: stemOf, roots: roots, join: join, countOf: countOf
   };
 
 })(window.SB);
@@ -23278,11 +23359,14 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     return f ? f.shot : null;
   }
 
-  function store(shot, model, field, value) {
+  /* `askedAt` is when the writer was asked. The prompt reflects the subjects
+     as they were THEN: a person edited while a Copilot job waited must still
+     show this prompt as out of date, so it is not stamped with the arrival. */
+  function store(shot, model, field, value, askedAt) {
     const cur = shot.prompts[model.id] || { imagePrompt: '', videoPrompt: '' };
     cur[field] = value || '';
     cur.modelName = model.name;
-    cur.at = Date.now();
+    cur.at = askedAt || Date.now();
     /* Written now, so it matches the call as it stands now — whatever marked
        the previous one out of date. */
     delete cur.stale;
@@ -23428,6 +23512,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     /* One after another. Two jobs only happen when the image and the video
      * model differ, and a wall that stops the first would stop the second. */
     function runOne(j) {
+      const askedAt = Date.now();
       return (j.local ? Promise.resolve(j.local()) : callWriter(j.text, j.keys, j.system).then(function (res) {
         return verify(j, res);
       })).then(function (res) {
@@ -23445,7 +23530,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
             return;
           }
           const raw = vals[t.field];
-          store(live, t.model, t.field, j.decorate && j.decorate[t.field] ? j.decorate[t.field](raw) : raw);
+          store(live, t.model, t.field, j.decorate && j.decorate[t.field] ? j.decorate[t.field](raw) : raw, askedAt);
           written.push(t.field);
           /* What the writer added and kept through its one rewrite — read off its own words,
              before the app's lock (which names the very things it rules out) was put round them. */
@@ -23582,6 +23667,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
     const m = job.manifest;
     const projectId = p.id, shotId = shot.id;
     markWriting(shotId, ['mxmVideo'], true);
+    const askedAt = Date.now();
     return callWriter(job.text, job.keys, job.system).then(function (res) {
       return verify(job, res);
     }).then(function (res) {
@@ -23590,7 +23676,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
       const text = job.map(res).videoPrompt;
       SB.Mxm.remember(live, 'video', { prompt: text, sig: m.sig, written: true });
       if (same) {
-        store(live, vm, 'videoPrompt', text);
+        store(live, vm, 'videoPrompt', text, askedAt);
         live.prompts[vm.id].route = 'mxm';
         live.prompts[vm.id].mxmSig = m.sig;
       }
@@ -24489,7 +24575,9 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
 
     tick();
     const pending = queue.slice();
+    let stopped = false;
     function worker() {
+      if (stopped) return Promise.resolve();
       const j = pending.shift();
       if (!j) return Promise.resolve();
       return SB.Prompts.raw(cleanPrompt(p, j.shot, j.cast, j.key), CLEAN_SCHEMA, system)
@@ -24507,7 +24595,9 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
         })
         .catch(function (e) {
           failed++;
-          console.error('[storyboarder] clean failed', e);
+          /* "Cancel all": the rest are not sent either */
+          if (e && e.cancelled) stopped = true;
+          else console.error('[storyboarder] clean failed', e);
         })
         .then(function () { done++; tick(); return worker(); });
     }
@@ -24516,7 +24606,11 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
      * blocked network costs one request instead of forty. */
     /* Copilot answers a whole batch in one round, so everything goes at once. */
     if (SB.Providers.active().batch) {
-      return Promise.all(pending.map(function () { return worker(); })).then(finish);
+      /* counted first: each worker shifts from `pending`, so mapping over it
+         while they start skipped every other one and sent half a round */
+      const lanes = [];
+      for (let i = pending.length; i > 0; i--) lanes.push(worker());
+      return Promise.all(lanes).then(finish);
     }
     return worker().then(function () {
       if (!pending.length) return;
@@ -26904,7 +26998,9 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
       per.name = name.value;
       SB.Personas.touch(per);
       /* every room's text says "Same building as <this name>" */
-      if (per.site) SB.Personas.roomsOf(p, per).forEach(function (r) { SB.Personas.touch(r); });
+      if (per.site) SB.Personas.roomsOf(p, per).forEach(function (r) {
+        if (r.siteRole !== 'exterior') SB.Personas.touch(r);    // an exterior does not say it
+      });
       SB.Store.touch();
       SB.Board.refreshPromptStale();
       /* Rows only — re-rendering this panel would rebuild the very input being
@@ -26994,7 +27090,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
        part of its description it does not own. Every prompt reads both. */
     const site = SB.Personas.siteOf(p, per);
     if (site && site === per) {
-      const rooms = SB.Personas.roomsOf(p, per);
+      const rooms = SB.Personas.roomsOf(p, per).filter(function (r) { return r.siteRole !== 'exterior'; });
       fields.appendChild(SB.el('div', 'box-label', 'the building — shared by ' +
         (rooms.length ? 'this and ' + rooms.length + (rooms.length === 1 ? ' room' : ' rooms') : 'every room')));
       const sh = document.createElement('textarea');
@@ -27007,11 +27103,12 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
         /* every room's prompt was written against the old building */
         SB.Personas.touch(per);
         SB.Personas.roomsOf(p, per).forEach(function (r) {
+          if (r.siteRole === 'exterior') return;    // reads none of the building text
           SB.Personas.touch(r);
           /* the rooms' greyed copies follow as you type, without a re-render
              (which would take the caret out of this box) */
           const copy = root && root.querySelector('.persona[data-id="' + r.id + '"] .site-inherit-text');
-          if (copy && r.siteRole !== 'exterior') copy.textContent = sh.value || '(the building has no description yet)';
+          if (copy) copy.textContent = sh.value.trim() ? sh.value : '(the building has no description yet)';
         });
         SB.Store.touch();
         SB.Board.refreshCastRows();
@@ -27029,7 +27126,10 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
         pickRoom.appendChild(o);
       });
       const landed = function (made, focus) {
-        if (!made.length) return;
+        if (!made.length) {
+          setStatus('Every kind of room is already at its limit here. Pick one and roll it to add more.');
+          return;
+        }
         SB.app.changed(true);
         renderRefs();
         setStatus('added ' + made.map(function (x) { return x.name; }).join(', ') + ' to ' +
@@ -27062,7 +27162,7 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
       const inh = SB.el('div', 'site-inherit');
       inh.appendChild(SB.el('div', 'site-inherit-text', per.siteRole === 'exterior'
         ? '(an exterior: the building’s indoor description — floor, ceiling, furniture — is not added to it)'
-        : site.site.shared || '(the building has no description yet)'));
+        : String(site.site.shared || '').trim() ? site.site.shared : '(the building has no description yet)'));
       const links = SB.el('div', 'site-inherit-links');
       const go = SB.el('button', 'mini link', 'edit the building in ' + (site.name || 'the reception'));
       go.onclick = function () {
@@ -27091,9 +27191,18 @@ window.SB_POSEBENCH_SRC = "<!DOCTYPE html>\r\n<html lang=\"en\">\r\n<head>\r\n<m
         kindSel.appendChild(o);
       });
       kindSel.onchange = function () {
+        const wasOut = per.siteRole === 'exterior';
         if (kindSel.value) per.siteRole = kindSel.value; else delete per.siteRole;
+        /* the description it reads changes (an exterior drops the building) */
+        SB.Personas.touch(per);
         SB.app.changed(true);
         renderRefs();
+        const isOut = per.siteRole === 'exterior';
+        if (wasOut !== isOut && String(per.description || '').trim()) {
+          setStatus('Check ' + (per.name || 'this room') + '’s own description: it was written for ' +
+            (wasOut ? 'the outside, and now the indoor building is added to it.'
+              : 'an indoor room, and an exterior does not get the building added.'));
+        }
       };
       links.appendChild(kindSel);
       const off = SB.el('button', 'mini link site-detach', 'detach');

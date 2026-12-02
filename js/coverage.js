@@ -873,7 +873,9 @@
 
     tick();
     const pending = queue.slice();
+    let stopped = false;
     function worker() {
+      if (stopped) return Promise.resolve();
       const j = pending.shift();
       if (!j) return Promise.resolve();
       return SB.Prompts.raw(cleanPrompt(p, j.shot, j.cast, j.key), CLEAN_SCHEMA, system)
@@ -891,7 +893,9 @@
         })
         .catch(function (e) {
           failed++;
-          console.error('[storyboarder] clean failed', e);
+          /* "Cancel all": the rest are not sent either */
+          if (e && e.cancelled) stopped = true;
+          else console.error('[storyboarder] clean failed', e);
         })
         .then(function () { done++; tick(); return worker(); });
     }
@@ -900,7 +904,11 @@
      * blocked network costs one request instead of forty. */
     /* Copilot answers a whole batch in one round, so everything goes at once. */
     if (SB.Providers.active().batch) {
-      return Promise.all(pending.map(function () { return worker(); })).then(finish);
+      /* counted first: each worker shifts from `pending`, so mapping over it
+         while they start skipped every other one and sent half a round */
+      const lanes = [];
+      for (let i = pending.length; i > 0; i--) lanes.push(worker());
+      return Promise.all(lanes).then(finish);
     }
     return worker().then(function () {
       if (!pending.length) return;

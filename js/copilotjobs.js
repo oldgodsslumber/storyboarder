@@ -94,7 +94,7 @@
   const collecting = [];     // asks not yet posted: { job, resolve, reject }
   const sending = [];        // chunks whose POST has not come back: { items, cancelled }
   const waiting = {};        // job id → { resolve, reject, at }
-  let collectTimer = null, pollTimer = null, failures = 0;
+  let collectTimer = null, pollTimer = null, failures = 0, authFailed = false;
   let polling = false, pollAgain = false;
 
   function waitingIds() { return Object.keys(waiting); }
@@ -131,33 +131,45 @@
     /* the server takes 50 per POST */
     const chunks = [];
     for (let i = 0; i < batch.length; i += 50) chunks.push(batch.slice(i, i + 50));
-    chunks.forEach(function (chunk) {
-      /* Tracked while the POST is out, so the banner and "Cancel all" can see
-         these jobs — they were in neither list until the server answered. */
+    /* All tracked from the start, so the banner and "Cancel all" see every
+       job — but POSTed one after another. Sent at once, chunks that together
+       crossed the server's waiting-job limit each saw the others land and
+       every one backed out; one at a time, only the overflow is refused. */
+    const sends = chunks.map(function (chunk) {
       const s = { items: chunk, cancelled: false };
       sending.push(s);
-      const done = function () { const i = sending.indexOf(s); if (i >= 0) sending.splice(i, 1); };
-      call('POST', '/api/jobs', {
-        jobs: chunk.map(function (x) { return Object.assign({ batch: stamp }, x.job); })
-      }).then(function (r) {
-        done();
-        const ids = (r && r.ids) || [];
-        /* cancelled while in flight: the callers were told already; the
-           server's copies go now, or Copilot would write them for nobody */
-        if (s.cancelled) { forget(ids.filter(Boolean)); paint(); return; }
-        chunk.forEach(function (x, i) {
-          if (!ids[i]) { x.reject(cerr('storyboarder-mcp did not take this job.')); return; }
-          waiting[ids[i]] = { resolve: x.resolve, reject: x.reject, at: Date.now() };
-        });
-        paint();
-        schedule(true);
-      }).catch(function (e) {
-        done();
-        if (!s.cancelled) chunk.forEach(function (x) { x.reject(e); });
-        paint();
-      });
+      return s;
     });
+    sends.reduce(function (prev, s) {
+      return prev.then(function () { return post(s, stamp); });
+    }, Promise.resolve());
     paint();
+  }
+
+  function post(s, stamp) {
+    const chunk = s.items;
+    const done = function () { const i = sending.indexOf(s); if (i >= 0) sending.splice(i, 1); };
+    /* cancelled before its turn: never sent */
+    if (s.cancelled) { done(); paint(); return Promise.resolve(); }
+    return call('POST', '/api/jobs', {
+      jobs: chunk.map(function (x) { return Object.assign({ batch: stamp }, x.job); })
+    }).then(function (r) {
+      done();
+      const ids = (r && r.ids) || [];
+      /* cancelled while in flight: the callers were told already; the
+         server's copies go now, or Copilot would write them for nobody */
+      if (s.cancelled) { forget(ids.filter(Boolean)); paint(); return; }
+      chunk.forEach(function (x, i) {
+        if (!ids[i]) { x.reject(cerr('storyboarder-mcp did not take this job.')); return; }
+        waiting[ids[i]] = { resolve: x.resolve, reject: x.reject, at: Date.now() };
+      });
+      paint();
+      schedule(true);
+    }).catch(function (e) {
+      done();
+      if (!s.cancelled) chunk.forEach(function (x) { x.reject(e); });
+      paint();
+    });
   }
 
   function schedule(soon) {
@@ -200,15 +212,16 @@
     const chunks = [];
     for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
     const collected = [];
-    let failed = 0;
+    let failed = 0, auth = false;
     /* each chunk on its own: one failing no longer throws away what the
        others brought back */
     Promise.all(chunks.map(function (c) {
       return call('GET', '/api/jobs?ids=' + c.map(encodeURIComponent).join(','))
         .then(function (r) { settle(r, collected); })
-        .catch(function () { failed++; });
+        .catch(function (e) { failed++; if (e && (e.status === 401 || e.status === 403)) auth = true; });
     })).then(function () {
       failures = failed ? failures + 1 : 0;   // keep trying: the jobs are safe on the server for a day
+      authFailed = auth;
       forget(collected);
       polling = false;
       paint();
@@ -239,7 +252,10 @@
   /* A closed tab cannot collect its answers, so it withdraws its jobs rather
    * than leave Copilot writing for nobody. */
   if (typeof window !== 'undefined' && window.addEventListener) {
-    window.addEventListener('pagehide', function () {
+    window.addEventListener('pagehide', function (ev) {
+      /* kept for the Back button, the page comes back and polls again —
+         withdrawing its jobs then failed every one of them */
+      if (ev && ev.persisted) return;
       const ids = waitingIds();
       if (!ids.length || !ready()) return;
       try {
@@ -249,6 +265,9 @@
       } catch (e) { }
     });
     if (typeof document !== 'undefined' && document.addEventListener) {
+      window.addEventListener('pageshow', function (ev) {
+        if (ev && ev.persisted && waitingIds().length) schedule(true);
+      });
       document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'visible' && waitingIds().length) schedule(true);
       });
@@ -276,7 +295,12 @@
         ' waiting for Copilot. In Copilot, say '));
       msg.appendChild(SB.el('b', null, '“' + PHRASE + '”'));
       msg.appendChild(document.createTextNode('.'));
-      if (failures >= 3) msg.appendChild(SB.el('span', 'copilot-warn', ' Can’t reach storyboarder-mcp — still trying.'));
+      if (authFailed) {
+        msg.appendChild(SB.el('span', 'copilot-warn', ' storyboarder-mcp refused the board token — check it in ' +
+          'Settings → API → Microsoft 365 Copilot.'));
+      } else if (failures >= 3) {
+        msg.appendChild(SB.el('span', 'copilot-warn', ' Can’t reach storyboarder-mcp — still trying.'));
+      }
     }
     bar.appendChild(msg);
     const copy = SB.el('button', 'mini', 'Copy phrase');

@@ -2718,6 +2718,33 @@ console.log('\n— cleaning: free where it can be, a request only where it must 
   eq(r3.cleaned, 0, 'an uncast card is skipped');
   eq(asked, 0, 'and costs nothing');
   eq(/rust-orange/.test(c.description), true, 'its text is left exactly as it was');
+
+  /* found by the bug sweep, 2026-12-02: Copilot got half a round, and Cancel did not cancel */
+  const many = [];
+  for (let i = 0; i < 10; i++) {
+    const s = SB.Model.addShot(p, sc.id, {});
+    s.personaIds = [per.id];
+    s.description = 'The lead, in a navy fleece over grey trousers, checks shelf ' + i + '.';
+    many.push(s);
+  }
+  const provWas = SB.Providers.active;
+  SB.Providers.active = () => ({ batch: true, ready: () => true });
+  const hold = [];
+  asked = 0;
+  SB.Prompts = { raw: () => { asked++; return new Promise((res) => hold.push(res)); } };
+  const rb = C.cleanWardrobe(p, many);
+  for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0));
+  eq(asked, 10, 'with Copilot every card is asked in the same round, not half of them');
+  hold.forEach(function (res) { res({ description: 'The lead checks a shelf.' }); });
+  await rb;
+  many.forEach(function (s) { s.description = 'The lead, in a navy fleece over grey trousers, waits.'; });
+  SB.Providers.active = () => ({ batch: false, ready: () => true });
+  asked = 0;
+  SB.Prompts = { raw: () => { asked++; const e = new Error('Cancelled'); e.cancelled = true; return Promise.reject(e); } };
+  const rc = await C.cleanWardrobe(p, many);
+  eq(asked, 1, '"Cancel all" stops the run: nothing more is sent after a cancelled ask');
+  eq(rc.cleaned, 0, 'and nothing is changed');
+  SB.Providers.active = provWas;
 }
 
 console.log('\n— the cast block is the live record, and a stale prompt says so —');
@@ -4208,6 +4235,48 @@ console.log('\n— Microsoft 365 Copilot as the writer (storyboarder-mcp) —');
     if (im) eq(!!(sh.prompts[im.id] && sh.prompts[im.id].imagePrompt), true, 'the image prompt landed on the card');
     if (vmod) eq(!!(sh.prompts[vmod.id] && sh.prompts[vmod.id].videoPrompt), true, 'so did the video prompt');
 
+    /* a batch over the server's 200-job limit: only the overflow is refused */
+    SB.CopilotJobs.cancelAll();
+    await settle();
+    Object.keys(deps.store.rows).forEach(k => { delete deps.store.rows[k]; });
+    posts.length = 0;
+    const big = [];
+    for (let i = 0; i < 250; i++) big.push(SB.Prompts.raw('Big ' + i, S, 'sys').then(() => 'ok', e => e));
+    SB.CopilotJobs._flush();
+    for (let i = 0; i < 10; i++) await settle();
+    eq(posts.length, 5, '250 asks go out as five POSTs of 50');
+    eq(SB.CopilotJobs.waiting(), 200, 'the first 200 are taken (' + SB.CopilotJobs.waiting() + ')');
+    SB.CopilotJobs.cancelAll();
+    const bigOut = await Promise.all(big);
+    eq(bigOut.filter(e => e && e.status === 429).length, 50, 'and only the last 50 are refused for the limit');
+    await settle();
+
+    /* a person edited while Copilot has the job: the prompt that comes back is out of date */
+    const gus = SB.Personas.add(p, { kind: 'person', name: 'Gus', description: 'Tall man in a grey coat.' });
+    const sh2 = SB.Model.addShot(p, sc.id, {});
+    sh2.description = 'Gus waits at the bus stop.';
+    SB.Personas.toggleOnShot(p, sh2, gus.id);
+    const gen2 = SB.Prompts.generateFor(sh2, { image: true, video: false });
+    await new Promise(r => setTimeout(r, 0));
+    SB.CopilotJobs._flush();
+    await settle();
+    await new Promise(r => setTimeout(r, 5));
+    gus.description = 'Short woman in a red dress.';
+    SB.Personas.touch(gus);
+    const g2 = await copilot('get_storyboard_jobs');
+    for (const j of g2.structuredContent.jobs) {
+      const ans = {};
+      j.keys.forEach(k => { ans[k] = 'Gus, a tall man in a grey coat, waits at a bus stop.'; });
+      await copilot('submit_storyboard_result', { job_id: j.job_id, result_json: JSON.stringify(ans) });
+    }
+    SB.CopilotJobs._poll();
+    await gen2.catch(() => { });
+    if (im) {
+      eq(SB.Personas.staleFor(p, sh2, sh2.prompts[im.id] && sh2.prompts[im.id].at), true,
+        'a prompt written from the old description shows as out of date when it lands');
+    }
+    await settle();
+
     eq(SB.Store.serialize(p).indexOf(BOARD) < 0, true, 'the token never goes into a saved board');
     delete sandbox.fetch;
     p.settings.aiProvider = 'gemini';
@@ -4443,6 +4512,48 @@ console.log('\n— build a workplace: one building, many rooms —');
   eq(W.join(ar, pal, arHome), false, 'a person cannot join a building');
   const other = W.build(ar, s2, { conference: 0, huddle: 0, exec: 0, office: 0, open: 0 })[0];
   eq(W.join(ar, other, arHome), false, 'nor can a main location go under another');
+
+  /* found by the bug sweep, 2026-12-02 */
+  const bs = SB.Model.newProject();
+  const bsA = W.build(bs, { company: 'Arctec Systems', dice: s1.dice }, { conference: 1, huddle: 0, exec: 0, office: 0, open: 0, exterior: 0 });
+  const bsB = W.build(bs, { company: 'Arctec Dynamics', dice: s1.dice }, { conference: 1, huddle: 0, exec: 0, office: 0, open: 0, exterior: 0 });
+  eq(W.addRoom(bs, bsB[0], 'conference').name, 'Arctec Dynamics conference room B',
+    'a room added to the second of two Arctecs carries its full name, as Build gave it');
+  const bsC = W.build(bs, { company: 'Arctec Dynamics', dice: s1.dice }, { conference: 0, huddle: 0, exec: 0, office: 0, open: 0, exterior: 0 });
+  eq(W.addRoom(bs, bsC[0], 'huddle').name, 'Arctec Dynamics huddle space 2', 'and a numbered one keeps its number');
+  const oldHome = bsA[0];
+  delete oldHome.site.stem; delete oldHome.site.tag;
+  eq(W.addRoom(bs, oldHome, 'exec').name, 'Arctec executive office', 'an older workplace reads its name off the reception');
+
+  const rj = bsA[1];
+  const rjOwn = rj.description;
+  SB.Personas.detach(bs, rj);
+  eq(W.join(bs, rj, bsA[0], 'conference') && rj.description, rjOwn,
+    'detach then join again: the building is not written in twice');
+  eq(SB.Personas.describe(bs, rj).split(bsA[0].site.shared).length - 1, 1, '(it reads once)');
+
+  eq(/Part of The Acme Group offices/.test(W.sharedText({ company: 'The Acme Group', dice: s1.dice })) &&
+    /A sign with The Acme Group name/.test(W.exteriorText({ company: 'The Acme Group', dice: s1.dice })), true,
+    'a company typed with "The" does not become "the The"');
+
+  const old = { company: 'Old Co', dice: { building: 5, fitout: 2, style: 2, accent: 1, floor: 1, ceiling: 1 } };
+  eq(/^A busy downtown street/.test(W.exteriorText(old, 'Part of the Old Co offices, in a glass high-rise tower, high up. Windows: floor-to-ceiling glass with the city skyline below.')),
+    true, 'an exterior of a tower built before settings existed is downtown, as its building says');
+  const towerDice = Object.assign({}, s1.dice, { building: 5, setting: 1 });
+  eq(/converted to offices/.test(W.plan({ company: 'X Y', dice: towerDice }, { conference: 0, huddle: 0, exec: 0, office: 0, open: 0, exterior: 1,
+    shared: 'A brick warehouse on a campus, two floors.' }).filter(c => c.role === 'exterior')[0].description) &&
+    /landscaped corporate campus/.test(W.plan({ company: 'X Y', dice: towerDice }, { conference: 0, huddle: 0, exec: 0, office: 0, open: 0, exterior: 1,
+    shared: 'A brick warehouse on a campus, two floors.' }).filter(c => c.role === 'exterior')[0].description), true,
+    'an exterior follows the building box as edited before Build, not the dice under it');
+
+  const cap = SB.Model.newProject();
+  const capHome = W.build(cap, s1, {})[0];
+  W.addAll(cap, capHome);
+  const third = W.addAll(cap, capHome);
+  eq(third.map(x => x.siteRole).indexOf('exterior'), -1, '"one of each" stops at a kind\'s limit (two exteriors)');
+  const counts = {};
+  SB.Personas.roomsOf(cap, capHome).forEach(x => { counts[x.siteRole] = (counts[x.siteRole] || 0) + 1; });
+  eq(W.ROOMS.every(r => (counts[r.role] || 0) <= r.max), true, 'no kind goes past it however often it is pressed');
 
   /* the exterior is under the main location but outside the building */
   const ext = each[5];

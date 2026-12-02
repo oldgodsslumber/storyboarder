@@ -476,11 +476,14 @@
     return f ? f.shot : null;
   }
 
-  function store(shot, model, field, value) {
+  /* `askedAt` is when the writer was asked. The prompt reflects the subjects
+     as they were THEN: a person edited while a Copilot job waited must still
+     show this prompt as out of date, so it is not stamped with the arrival. */
+  function store(shot, model, field, value, askedAt) {
     const cur = shot.prompts[model.id] || { imagePrompt: '', videoPrompt: '' };
     cur[field] = value || '';
     cur.modelName = model.name;
-    cur.at = Date.now();
+    cur.at = askedAt || Date.now();
     /* Written now, so it matches the call as it stands now — whatever marked
        the previous one out of date. */
     delete cur.stale;
@@ -626,6 +629,7 @@
     /* One after another. Two jobs only happen when the image and the video
      * model differ, and a wall that stops the first would stop the second. */
     function runOne(j) {
+      const askedAt = Date.now();
       return (j.local ? Promise.resolve(j.local()) : callWriter(j.text, j.keys, j.system).then(function (res) {
         return verify(j, res);
       })).then(function (res) {
@@ -643,7 +647,7 @@
             return;
           }
           const raw = vals[t.field];
-          store(live, t.model, t.field, j.decorate && j.decorate[t.field] ? j.decorate[t.field](raw) : raw);
+          store(live, t.model, t.field, j.decorate && j.decorate[t.field] ? j.decorate[t.field](raw) : raw, askedAt);
           written.push(t.field);
           /* What the writer added and kept through its one rewrite — read off its own words,
              before the app's lock (which names the very things it rules out) was put round them. */
@@ -780,6 +784,7 @@
     const m = job.manifest;
     const projectId = p.id, shotId = shot.id;
     markWriting(shotId, ['mxmVideo'], true);
+    const askedAt = Date.now();
     return callWriter(job.text, job.keys, job.system).then(function (res) {
       return verify(job, res);
     }).then(function (res) {
@@ -788,7 +793,7 @@
       const text = job.map(res).videoPrompt;
       SB.Mxm.remember(live, 'video', { prompt: text, sig: m.sig, written: true });
       if (same) {
-        store(live, vm, 'videoPrompt', text);
+        store(live, vm, 'videoPrompt', text, askedAt);
         live.prompts[vm.id].route = 'mxm';
         live.prompts[vm.id].mxmSig = m.sig;
       }

@@ -303,6 +303,8 @@
     if (!per) return;
     const bake = function (x, shared) {
       x.description = [String(x.description || '').trim(), shared].filter(Boolean).join(' ');
+      /* remembered, so joining a workplace again does not add it twice */
+      if (shared) x.bakedShared = shared; else delete x.bakedShared;
       touch(x);
     };
     if (per.site) {

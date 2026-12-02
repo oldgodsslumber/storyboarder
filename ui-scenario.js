@@ -1129,8 +1129,10 @@
             return x.siteId === wpMade[0].id; }), P().personas.length - nBefore);
 
         var roleSel = document.querySelector('.lib-refs .persona[data-id="' + blankRoom.id + '"] .site-role');
+        var roleStamp = blankRoom.updatedAt = 1;
         roleSel.value = 'office';
         roleSel.dispatchEvent(new Event('change'));
+        t('changing a room\'s kind marks it as edited', blankRoom.updatedAt > roleStamp, blankRoom.updatedAt);
         t('a room\'s kind can be changed on its card', blankRoom.siteRole === 'office' &&
           /this private office/.test(document.querySelector('.lib-refs .persona[data-id="' + blankRoom.id + '"]').textContent), '');
 
@@ -1146,6 +1148,12 @@
           !!document.querySelector('.lib-refs .persona[data-id="' + handPlace.id + '"] .site-inherit'), '');
         var extRoom = P().personas.filter(function (x) { return x.siteRole === 'exterior' && x.siteId === wpMade[0].id; })[0];
         var extCard = extRoom && document.querySelector('.lib-refs .persona[data-id="' + extRoom.id + '"]');
+        extRoom.updatedAt = 1;
+        var hb = document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"] .site-shared');
+        hb.value = hb.value + ' ';
+        hb.dispatchEvent(new Event('input'));
+        t('typing in the building does not mark an exterior out of date', extRoom.updatedAt === 1, extRoom.updatedAt);
+        extCard = document.querySelector('.lib-refs .persona[data-id="' + extRoom.id + '"]');
         t('an exterior card says the indoors is not added to it',
           !!extCard && /not added/.test(extCard.querySelector('.site-inherit-text').textContent) &&
           !/steel doors/.test(extCard.querySelector('.site-inherit-text').textContent), '');

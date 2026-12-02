@@ -231,23 +231,43 @@
   /* a site built before a trait existed reads that trait's middle face */
   function pickOf(trait, dice) { return TABLES[trait][((dice && dice[trait]) || 3) - 1]; }
 
+  /* "the Acme Group", but "The Acme Group" as typed, not "the The Acme Group" */
+  function theCo(company) { return /^the\s/i.test(company) ? company : 'the ' + company; }
+
   /* The building, written once: what every room in it shares. */
   function sharedText(site) {
     const d = site.dice;
     const b = pickOf('building', d);
     const at = pickOf('setting', d);
-    return 'Part of the ' + site.company + ' offices, in ' + b.text + ' ' + at.text + '. ' +
+    return 'Part of ' + theCo(site.company) + ' offices, in ' + b.text + ' ' + at.text + '. ' +
       pickOf('fitout', d).text + ' ' + pickOf('style', d).text + ' ' +
       'Accent colour ' + pickOf('accent', d).text + ', on chairs, a feature wall and the signage. ' +
       'Floor of ' + pickOf('floor', d).text + '; ' + pickOf('ceiling', d).text + '. ' +
       'Windows: ' + b.windows + (b.high ? ' looking down on ' + at.below : ' looking out on ' + at.view) + '.';
   }
 
-  /* The outside of the building, for an establishing shot. Written from the
-     dice, not from the building text: floors and ceilings are no use out here. */
-  function exteriorText(site) {
-    return pickOf('setting', site.dice).outside + ' ' + pickOf('building', site.dice).outside +
-      ' A sign with the ' + site.company + ' name by the entrance.';
+  /* The outside of the building, for an establishing shot. Floors and ceilings
+     are no use out here, so it is written from the building and the setting
+     only. Those are read from the building TEXT when it names them — the text
+     is the user's (edited before Build, or later), and a site built before
+     settings existed has no setting die — and from the dice when it does not. */
+  function readOutside(site, shared) {
+    const d = Object.assign({}, site.dice);
+    const t = String(shared == null ? '' : shared).toLowerCase();
+    if (t) {
+      const bld = /warehouse/.test(t) ? 6 : /high-rise|tower/.test(t) ? 5 : /mid-rise/.test(t) ? 2
+        : /two-storey|two-story|low-rise|office park/.test(t) ? 1 : 0;
+      const set = /downtown|skyscraper|skyline|in the city/.test(t) ? 1
+        : /campus|suburban/.test(t) ? 5 : /\btown\b/.test(t) ? 3 : 0;
+      if (bld) d.building = bld;
+      if (set) d.setting = set;
+    }
+    return d;
+  }
+  function exteriorText(site, shared) {
+    const d = readOutside(site, shared);
+    return pickOf('setting', d).outside + ' ' + pickOf('building', d).outside +
+      ' A sign with ' + theCo(site.company) + ' name by the entrance.';
   }
 
   function summary(site) {
@@ -272,8 +292,8 @@
     return Math.max(0, Math.min(r.max, n | 0));
   }
 
-  function roomText(r, rng, site) {
-    if (r.outside) return exteriorText(site);
+  function roomText(r, rng, site, shared) {
+    if (r.outside) return exteriorText(site, shared);
     return TABLES[r.role][d6(rng) - 1] + (r.walls ? ' ' + TABLES.walls[d6(rng) - 1] : '');
   }
 
@@ -290,7 +310,7 @@
       for (let i = 0; i < n; i++) {
         out.push({
           role: r.role, name: short + ' ' + r.name + (n > 1 ? ' ' + 'ABCDEFGH'.charAt(i) : ''),
-          description: roomText(r, rng, site)
+          description: roomText(r, rng, site, opts.shared)
         });
       }
     });
@@ -305,24 +325,45 @@
     if (!r || !home || !home.site) return null;
     const taken = {};
     SB.Personas.all(p).forEach(function (x) { taken[String(x.name || '').toLowerCase()] = 1; });
-    const base = shortName(home.site.company) + ' ' + r.name;
-    let name = base;
-    if (taken[name.toLowerCase()] || taken[(base + ' a').toLowerCase()]) {
+    /* The name the workplace was built under: Build may have used the full
+       company name or a number to keep clear of another workplace, and a room
+       added later must carry the same, or it reads as the other company's. */
+    const st = stemOf(home);
+    const base = st.stem + ' ' + r.name;
+    let name = base + st.tag;
+    if (taken[name.toLowerCase()] || taken[(base + ' A' + st.tag).toLowerCase()]) {
       for (let i = 1; ; i++) {
-        name = base + ' ' + (i < 26 ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.charAt(i) : i + 1);
+        name = base + ' ' + (i < 26 ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.charAt(i) : i + 1) + st.tag;
         if (!taken[name.toLowerCase()]) break;
       }
     }
-    const per = SB.Personas.add(p, { kind: 'place', name: name, description: blank ? '' : roomText(r, rng, home.site) });
+    const per = SB.Personas.add(p, { kind: 'place', name: name,
+      description: blank ? '' : roomText(r, rng, home.site, home.site.shared) });
     per.siteId = home.id;
     per.siteRole = r.role;
     return per;
   }
 
-  /* One of every kind of room, rolled. */
+  /* What a workplace's cards are named after: stored at Build; for an older
+     one, read off the reception's name; failing both, the company. */
+  function stemOf(home) {
+    const s = home.site || {};
+    if (s.stem) return { stem: s.stem, tag: s.tag || '' };
+    const m = /^(.*\S) reception( \d+)?$/.exec(String(home.name || ''));
+    if (m) return { stem: m[1], tag: m[2] || '' };
+    return { stem: shortName(s.company), tag: '' };
+  }
+
+  function countIn(p, home, role) {
+    return SB.Personas.roomsOf(p, home).filter(function (x) { return x.siteRole === role; }).length;
+  }
+
+  /* One of every kind of room, rolled — skipping any kind already at its
+     limit (the same limits as Build's counts). */
   function addAll(p, home, rng) {
     if (!home || !home.site) return [];
-    return ROOMS.map(function (r) { return addRoom(p, home, r.role, rng); });
+    return ROOMS.filter(function (r) { return countIn(p, home, r.role) < r.max; })
+      .map(function (r) { return addRoom(p, home, r.role, rng); });
   }
 
   /* The main locations on a board: the places that hold a building. */
@@ -337,6 +378,17 @@
     if (!per || !home || per === home || per.site || !home.site) return false;
     if (SB.Personas.siteOf(p, home) !== home) return false;
     if ((SB.Personas.kindOf ? SB.Personas.kindOf(per).id : per.kind) !== 'place') return false;
+    /* Detached once (or its old reception deleted), it carries a building
+       written into its own text; the building it joins is added on top again,
+       so that copy comes out — as long as it is still the tail, untouched. */
+    const d = String(per.description || '').trim();
+    [per.bakedShared, home.site.shared].some(function (b) {
+      b = String(b || '').trim();
+      if (!b || d.length <= b.length || d.slice(-b.length) !== b) return false;
+      per.description = d.slice(0, d.length - b.length).trim();
+      return true;
+    });
+    delete per.bakedShared;
     per.siteId = home.id;
     if (role && room(role)) per.siteRole = role; else delete per.siteRole;
     SB.Personas.touch(per);
@@ -346,7 +398,8 @@
   /* Make the cards. `shared` is the building text as it stood when Build was
      pressed — the user may have edited it in the popover. */
   function build(p, site, opts, rng) {
-    const cards = plan(site, opts, rng);
+    const cards = plan(site, Object.assign({}, opts, {
+      shared: opts && opts.shared != null ? opts.shared : null }), rng);
     /* An emptied box is an answer: only a building never shown is rolled. */
     const shared = String(opts && opts.shared != null ? opts.shared : sharedText(site)).trim();
     /* Names must not collide with anything already on the board — two
@@ -370,7 +423,9 @@
     cards.forEach(function (c) {
       const per = SB.Personas.add(p, { kind: 'place', name: c.name, description: c.description });
       if (c.role === 'reception') {
-        per.site = { company: site.company, shared: shared, dice: Object.assign({}, site.dice) };
+        const m = /^(.*\S) reception( \d+)?$/.exec(c.name);
+        per.site = { company: site.company, shared: shared, dice: Object.assign({}, site.dice),
+          stem: m ? m[1] : shortName(site.company), tag: m && m[2] ? m[2] : '' };
         home = per;
       } else {
         per.siteId = home.id;
@@ -385,7 +440,7 @@
     TABLES: TABLES, WORD1: WORD1, WORD2: WORD2, SITE_TRAITS: SITE_TRAITS, ROOMS: ROOMS,
     room: room, rollSite: rollSite, reroll: reroll, sharedText: sharedText, exteriorText: exteriorText,
     summary: summary,
-    plan: plan, build: build, addRoom: addRoom, addAll: addAll, roots: roots, join: join, countOf: countOf
+    plan: plan, build: build, addRoom: addRoom, addAll: addAll, countIn: countIn, stemOf: stemOf, roots: roots, join: join, countOf: countOf
   };
 
 })(window.SB);

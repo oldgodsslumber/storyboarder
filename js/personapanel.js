@@ -562,7 +562,9 @@
       per.name = name.value;
       SB.Personas.touch(per);
       /* every room's text says "Same building as <this name>" */
-      if (per.site) SB.Personas.roomsOf(p, per).forEach(function (r) { SB.Personas.touch(r); });
+      if (per.site) SB.Personas.roomsOf(p, per).forEach(function (r) {
+        if (r.siteRole !== 'exterior') SB.Personas.touch(r);    // an exterior does not say it
+      });
       SB.Store.touch();
       SB.Board.refreshPromptStale();
       /* Rows only — re-rendering this panel would rebuild the very input being
@@ -652,7 +654,7 @@
        part of its description it does not own. Every prompt reads both. */
     const site = SB.Personas.siteOf(p, per);
     if (site && site === per) {
-      const rooms = SB.Personas.roomsOf(p, per);
+      const rooms = SB.Personas.roomsOf(p, per).filter(function (r) { return r.siteRole !== 'exterior'; });
       fields.appendChild(SB.el('div', 'box-label', 'the building — shared by ' +
         (rooms.length ? 'this and ' + rooms.length + (rooms.length === 1 ? ' room' : ' rooms') : 'every room')));
       const sh = document.createElement('textarea');
@@ -665,11 +667,12 @@
         /* every room's prompt was written against the old building */
         SB.Personas.touch(per);
         SB.Personas.roomsOf(p, per).forEach(function (r) {
+          if (r.siteRole === 'exterior') return;    // reads none of the building text
           SB.Personas.touch(r);
           /* the rooms' greyed copies follow as you type, without a re-render
              (which would take the caret out of this box) */
           const copy = root && root.querySelector('.persona[data-id="' + r.id + '"] .site-inherit-text');
-          if (copy && r.siteRole !== 'exterior') copy.textContent = sh.value || '(the building has no description yet)';
+          if (copy) copy.textContent = sh.value.trim() ? sh.value : '(the building has no description yet)';
         });
         SB.Store.touch();
         SB.Board.refreshCastRows();
@@ -687,7 +690,10 @@
         pickRoom.appendChild(o);
       });
       const landed = function (made, focus) {
-        if (!made.length) return;
+        if (!made.length) {
+          setStatus('Every kind of room is already at its limit here. Pick one and roll it to add more.');
+          return;
+        }
         SB.app.changed(true);
         renderRefs();
         setStatus('added ' + made.map(function (x) { return x.name; }).join(', ') + ' to ' +
@@ -720,7 +726,7 @@
       const inh = SB.el('div', 'site-inherit');
       inh.appendChild(SB.el('div', 'site-inherit-text', per.siteRole === 'exterior'
         ? '(an exterior: the building’s indoor description — floor, ceiling, furniture — is not added to it)'
-        : site.site.shared || '(the building has no description yet)'));
+        : String(site.site.shared || '').trim() ? site.site.shared : '(the building has no description yet)'));
       const links = SB.el('div', 'site-inherit-links');
       const go = SB.el('button', 'mini link', 'edit the building in ' + (site.name || 'the reception'));
       go.onclick = function () {
@@ -749,9 +755,18 @@
         kindSel.appendChild(o);
       });
       kindSel.onchange = function () {
+        const wasOut = per.siteRole === 'exterior';
         if (kindSel.value) per.siteRole = kindSel.value; else delete per.siteRole;
+        /* the description it reads changes (an exterior drops the building) */
+        SB.Personas.touch(per);
         SB.app.changed(true);
         renderRefs();
+        const isOut = per.siteRole === 'exterior';
+        if (wasOut !== isOut && String(per.description || '').trim()) {
+          setStatus('Check ' + (per.name || 'this room') + '’s own description: it was written for ' +
+            (wasOut ? 'the outside, and now the indoor building is added to it.'
+              : 'an indoor room, and an exterior does not get the building added.'));
+        }
       };
       links.appendChild(kindSel);
       const off = SB.el('button', 'mini link site-detach', 'detach');
