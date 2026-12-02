@@ -1610,7 +1610,7 @@ body.stock-dragging .frame{outline:1px dashed color-mix(in srgb, var(--accent) 5
 </style>
 </head>
 <body>
-<script>window.SB_BUILD = "2026-12-02 14:43 · d34b6a1+";</script>
+<script>window.SB_BUILD = "2026-12-02 14:49 · b7d4591+";</script>
 
 <div id="app">
 
@@ -12632,7 +12632,7 @@ window.SB = window.SB || {};
     label: 'converted warehouse',
     text: 'a converted brick warehouse',
     windows: 'large steel-framed factory windows',
-    outside: 'An old brick warehouse converted to offices, with large steel-framed windows.'
+    outside: 'A handsomely restored brick warehouse converted to offices, with large black steel-framed windows.'
   };
 
   /* Where the building stands: what every window looks out on, and what an
@@ -12662,21 +12662,25 @@ window.SB = window.SB || {};
   const TABLES = {
     building: [OFFICE_PARK, MID_RISE, MID_RISE, MID_RISE, TOWER, WAREHOUSE],
     setting: [DOWNTOWN, DOWNTOWN, TOWN, TOWN, CAMPUS, CAMPUS],
+    /* The floor is a healthy, established client: every face reads as a
+       business doing well — the middle is polished and current, the top is
+       designer. Nothing tired, dated, cramped or worn (2026-12-02: a roll
+       of "worn wooden desks" did not look like anyone we would film for). */
     fitout: [
-      { label: 'tired', text: 'Tired and dated: scuffed paint, worn edges, a few mismatched chairs.' },
-      { label: 'mid-range', text: 'Well kept and current, with mid-range office furniture.' },
-      { label: 'mid-range', text: 'Well kept and current, with mid-range office furniture.' },
-      { label: 'mid-range', text: 'Well kept and current, with mid-range office furniture.' },
-      { label: 'mid-range', text: 'Well kept and current, with mid-range office furniture.' },
+      { label: 'established', text: 'Well kept and established: quality furniture, solid materials, nothing flashy.' },
+      { label: 'polished', text: 'Polished and current: quality contemporary furniture, ergonomic mesh chairs, clean finishes.' },
+      { label: 'polished', text: 'Polished and current: quality contemporary furniture, ergonomic mesh chairs, clean finishes.' },
+      { label: 'polished', text: 'Polished and current: quality contemporary furniture, ergonomic mesh chairs, clean finishes.' },
+      { label: 'upscale', text: 'Upscale: designer pieces, stone and wood finishes, carefully planned lighting.' },
       { label: 'premium', text: 'Premium: designer furniture and high-end finishes throughout.' }
     ],
     style: [
-      { label: 'early-2000s corporate', text: 'Early-2000s corporate style: beige walls, cherry-wood veneer, grey fabric upholstery.' },
+      { label: 'classic corporate', text: 'Classic corporate style: warm walnut, cream walls, charcoal upholstery, brushed-steel details.' },
       { label: 'modern neutral', text: 'Modern and neutral: white walls, light oak, grey upholstery.' },
       { label: 'modern neutral', text: 'Modern and neutral: white walls, light oak, grey upholstery.' },
       { label: 'modern neutral', text: 'Modern and neutral: white walls, light oak, grey upholstery.' },
       { label: 'warm Scandinavian', text: 'Warm Scandinavian style: pale oak, grey felt acoustic panels, plenty of green plants.' },
-      { label: 'industrial', text: 'Industrial style: exposed brick, black steel, reclaimed wood.' }
+      { label: 'industrial', text: 'Refined industrial style: exposed brick, black steel, warm oak, tan leather.' }
     ],
     accent: [
       { label: 'navy blue', text: 'navy blue' },
@@ -12687,38 +12691,38 @@ window.SB = window.SB || {};
       { label: 'mustard yellow', text: 'mustard yellow' }
     ],
     floor: [
-      { label: 'carpet tile', text: 'mid-grey carpet tile' },
-      { label: 'carpet tile', text: 'mid-grey carpet tile' },
-      { label: 'carpet tile', text: 'mid-grey carpet tile' },
-      { label: 'carpet tile', text: 'mid-grey carpet tile' },
-      { label: 'wood-look vinyl', text: 'light wood-look vinyl plank' },
-      { label: 'polished concrete', text: 'polished grey concrete' }
+      { label: 'carpet tile', text: 'charcoal carpet tile' },
+      { label: 'carpet tile', text: 'charcoal carpet tile' },
+      { label: 'carpet tile', text: 'charcoal carpet tile' },
+      { label: 'oak plank', text: 'wide light-oak plank' },
+      { label: 'polished concrete', text: 'polished grey concrete' },
+      { label: 'stone tile', text: 'large pale stone tiles' }
     ],
     ceiling: [
-      { label: 'drop ceiling', text: 'a white drop ceiling with square LED panels' },
-      { label: 'drop ceiling', text: 'a white drop ceiling with square LED panels' },
-      { label: 'drop ceiling', text: 'a white drop ceiling with square LED panels' },
-      { label: 'drop ceiling', text: 'a white drop ceiling with square LED panels' },
+      { label: 'recessed lights', text: 'a clean white ceiling with recessed downlights' },
+      { label: 'recessed lights', text: 'a clean white ceiling with recessed downlights' },
+      { label: 'linear LEDs', text: 'a smooth white ceiling with long linear LED strips' },
+      { label: 'linear LEDs', text: 'a smooth white ceiling with long linear LED strips' },
       { label: 'exposed ducts', text: 'exposed ductwork painted black, with black pendant lights' },
-      { label: 'linear LEDs', text: 'a smooth white ceiling with long linear LED strips' }
+      { label: 'wood slats', text: 'a warm wood-slat acoustic ceiling with integrated lighting' }
     ],
     /* how many conference rooms the build starts with — changeable before Build */
     rooms: [1, 1, 1, 2, 2, 3],
 
     reception: [
-      'A small reception desk beside the lift doors, a single visitor chair, the company name in plain letters on the wall.',
-      'A reception desk with the company name on the wall behind it, two lounge chairs and a low table for visitors, a large potted plant.',
-      'A reception desk with the company name on the wall behind it, two lounge chairs and a low table for visitors, a large potted plant.',
-      'A reception desk with the company name on the wall behind it, two lounge chairs and a low table for visitors, a large potted plant.',
-      'A reception desk with the company name on the wall behind it, two lounge chairs and a low table for visitors, a large potted plant.',
+      'A compact, well-appointed reception: a sleek desk, two designer chairs, the company logo lit on the wall behind.',
+      'A reception desk in front of an illuminated company-logo wall, a pair of lounge chairs and a low table for visitors, large potted plants.',
+      'A reception desk in front of an illuminated company-logo wall, a pair of lounge chairs and a low table for visitors, large potted plants.',
+      'A reception desk in front of an illuminated company-logo wall, a pair of lounge chairs and a low table for visitors, large potted plants.',
+      'A spacious reception: a long reception desk, the company logo on a feature wall, a seating area with a sofa and armchairs, a coffee table with magazines.',
       'A large double-height lobby: a long stone reception desk, a backlit company-name wall, a seating area of designer sofas.'
     ],
     conference: [
-      'A small conference room for six: a rectangular table, six chairs, a wall-mounted screen at one end.',
+      'A conference room for six: a rectangular wooden table, six upholstered chairs, a large wall-mounted screen with a video bar.',
       'A conference room for eight to ten: a long rectangular table, matching mesh-back chairs, a large wall-mounted screen with a video bar at one end, a whiteboard on the side wall.',
       'A conference room for eight to ten: a long rectangular table, matching mesh-back chairs, a large wall-mounted screen with a video bar at one end, a whiteboard on the side wall.',
       'A conference room for eight to ten: a long rectangular table, matching mesh-back chairs, a large wall-mounted screen with a video bar at one end, a whiteboard on the side wall.',
-      'A conference room for eight to ten: a long rectangular table, matching mesh-back chairs, a large wall-mounted screen with a video bar at one end, a whiteboard on the side wall.',
+      'A conference room for twelve: a long polished table, high-backed chairs, a large screen with a video bar, a glass writing wall.',
       'A boardroom for sixteen: one long polished table, high-backed leather chairs, two large screens on the end wall.'
     ],
     walls: [
@@ -12726,27 +12730,27 @@ window.SB = window.SB || {};
       'Glass walls onto the corridor, with a frosted band at eye level.',
       'Glass walls onto the corridor, with a frosted band at eye level.',
       'Glass walls onto the corridor, with a frosted band at eye level.',
-      'Solid painted walls and a single door.',
-      'Solid painted walls and a single door.'
+      'Solid walls with a fabric acoustic panel, and a glass door.',
+      'Solid walls with a fabric acoustic panel, and a glass door.'
     ],
     office: [
-      'A small interior private office with no window: a desk facing the door, one guest chair, a shelf of binders.',
-      'A private office with one window: a desk facing the door, two guest chairs, a bookshelf, a few framed photos.',
-      'A private office with one window: a desk facing the door, two guest chairs, a bookshelf, a few framed photos.',
-      'A private office with one window: a desk facing the door, two guest chairs, a bookshelf, a few framed photos.',
-      'A private office with one window: a desk facing the door, two guest chairs, a bookshelf, a few framed photos.',
-      'A small private office: a desk against the wall, a task chair, one guest chair, a coat hook on the back of the door.'
+      'A private office with a glass front onto the floor: a clean wooden desk, a high-backed ergonomic chair, two guest chairs, a slim bookshelf.',
+      'A private office with one window: a wooden desk facing the door, a high-backed ergonomic chair, two upholstered guest chairs, a bookshelf, a framed print.',
+      'A private office with one window: a wooden desk facing the door, a high-backed ergonomic chair, two upholstered guest chairs, a bookshelf, a framed print.',
+      'A private office with one window: a wooden desk facing the door, a high-backed ergonomic chair, two upholstered guest chairs, a bookshelf, a framed print.',
+      'A private office with one window: a wooden desk facing the door, a high-backed ergonomic chair, two upholstered guest chairs, a bookshelf, a framed print.',
+      'A generous private office with a window: a height-adjustable desk, an ergonomic chair, a small round table with two chairs, a tall plant.'
     ],
     huddle: [
-      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
-      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
-      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
-      'A huddle room for four: a small round table, four chairs, a wall-mounted screen.',
+      'A huddle room for four: a small round table, four upholstered chairs, a wall-mounted screen.',
+      'A huddle room for four: a small round table, four upholstered chairs, a wall-mounted screen.',
+      'A huddle room for four: a small round table, four upholstered chairs, a wall-mounted screen.',
+      'A huddle room for four: a small round table, four upholstered chairs, a wall-mounted screen.',
       'An open huddle nook off the main floor: a high table, four stools, a wall-mounted screen, felt acoustic panels.',
       'A soft-seating huddle space: two small sofas facing each other, a low table, a screen on a rolling stand.'
     ],
     exec: [
-      'An executive office with one large window: a wide wooden desk, a high-backed leather chair, two guest chairs, a bookshelf.',
+      'An executive office with one large window: a wide walnut desk, a high-backed leather chair, two guest chairs, a bookshelf.',
       'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
       'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
       'A corner executive office with windows on two walls: a large desk, a high-backed leather chair, a small round meeting table with four chairs, a low credenza.',
@@ -12754,7 +12758,7 @@ window.SB = window.SB || {};
       'A large corner executive suite: a broad desk in front of floor-to-ceiling windows, a leather sofa and armchairs around a coffee table, a sideboard with a few awards.'
     ],
     open: [
-      'An open-plan floor of cubicles with chest-high fabric partitions, one desk and monitor in each.',
+      'An open-plan floor of workstations with low frosted-glass dividers, height-adjustable desks, two monitors at each.',
       'An open-plan floor of bench desks in clusters of four to six, two monitors on arms at each desk, low screens between facing desks.',
       'An open-plan floor of bench desks in clusters of four to six, two monitors on arms at each desk, low screens between facing desks.',
       'An open-plan floor of bench desks in clusters of four to six, two monitors on arms at each desk, low screens between facing desks.',

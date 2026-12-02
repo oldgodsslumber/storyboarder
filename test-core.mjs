@@ -4343,6 +4343,12 @@ console.log('\n— build a workplace: one building, many rooms —');
   ['reception', 'conference', 'walls', 'huddle', 'exec', 'office', 'open', 'rooms'].forEach(function (k) {
     eq(W.TABLES[k].length, 6, k + ' has a face for every side of the d6');
   });
+  {
+    const every = JSON.stringify(W.TABLES) + JSON.stringify(W.ROOMS) +
+      JSON.stringify(W.TABLES.building) + JSON.stringify(W.TABLES.setting);
+    eq((every.match(/\b(tired|dated|scuffed|worn|mismatched|shabby|cramped|binders|reclaimed|cubicles?|no window|drop ceiling|fabric partitions|coat hook)\b/gi) || []),
+      [], 'every roll looks like a client doing well — nothing tired, worn or cramped');
+  }
   eq(new Set(W.WORD1).size === W.WORD1.length && W.WORD1.length === 39 && W.WORD2.length === 40, true,
     'company names from the megacorp words, the doc\'s repeated "Axiom" listed once');
 
@@ -4354,9 +4360,9 @@ console.log('\n— build a workplace: one building, many rooms —');
   eq(site.dice, { building: 3, setting: 3, fitout: 2, style: 2, accent: 1, floor: 1, ceiling: 1, rooms: 4 }, 'a d6 per trait');
   const shared = W.sharedText(site);
   eq(shared, 'Part of the Vantage Analytics offices, in a mid-rise office building in a medium-sized town. ' +
-    'Well kept and current, with mid-range office furniture. Modern and neutral: white walls, light oak, ' +
+    'Polished and current: quality contemporary furniture, ergonomic mesh chairs, clean finishes. Modern and neutral: white walls, light oak, ' +
     'grey upholstery. Accent colour navy blue, on chairs, a feature wall and the signage. Floor of ' +
-    'mid-grey carpet tile; a white drop ceiling with square LED panels. Windows: tall windows in regular ' +
+    'charcoal carpet tile; a clean white ceiling with recessed downlights. Windows: tall windows in regular ' +
     'rows looking out on a main street of three- and four-storey brick buildings, shopfronts and street trees.',
     'the building is written once, as prose');
   eq(W.TABLES.setting.map(function (x) { return x.label; }), ['downtown', 'downtown', 'medium-sized town',
@@ -4420,12 +4426,12 @@ console.log('\n— build a workplace: one building, many rooms —');
   sh.description = 'Two people argue across the table.';
   SB.Personas.toggleOnShot(p, sh, conf.id);
   const blk = SB.Personas.block(p, sh, null, 'image');
-  eq(blk.indexOf('mid-grey carpet tile') > 0, true, 'the image cast block carries the building');
+  eq(blk.indexOf('charcoal carpet tile') > 0, true, 'the image cast block carries the building');
   eq(blk.indexOf(conf.description.slice(0, 30)) > 0, true, 'and the room');
   const h3 = SB.H3.subjects(p, sh).filter(function (x) { return x.subject && x.subject.id === conf.id; })[0];
-  eq(!!h3 && h3.description.indexOf('mid-grey carpet tile') > 0, true, 'and the H3 subject list');
+  eq(!!h3 && h3.description.indexOf('charcoal carpet tile') > 0, true, 'and the H3 subject list');
 
-  rec.site.shared = rec.site.shared.replace('mid-grey carpet tile', 'red terrazzo');
+  rec.site.shared = rec.site.shared.replace('charcoal carpet tile', 'red terrazzo');
   eq(SB.Personas.block(p, sh, null, 'image').indexOf('red terrazzo') > 0, true,
     'editing the building once changes the next prompt for every room');
   eq(SB.Personas.describe(p, open).indexOf('red terrazzo') > 0, true, '(a room not on any card too)');
