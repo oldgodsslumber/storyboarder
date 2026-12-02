@@ -4286,7 +4286,7 @@ console.log('\n— Microsoft 365 Copilot as the writer (storyboarder-mcp) —');
 console.log('\n— roll a person: dice, weighted to the everyday —');
 {
   const R = SB.Personas.ROLL;
-  ['sex', 'age', 'origin', 'american', 'wealth', 'looks'].forEach(function (k) {
+  ['sex', 'age', 'origin', 'american', 'style', 'special', 'looks'].forEach(function (k) {
     eq(R[k].length, 6, k + ' has a face for every side of the d6');
   });
   eq(SB.RollNames.length, 20, 'the name tables carry the doc\'s 20 countries');
@@ -4297,13 +4297,14 @@ console.log('\n— roll a person: dice, weighted to the everyday —');
   /* fixed dice: each value v makes dN = floor(v*N)+1 */
   const seq = function (vals) { let i = 0; return function () { return vals[i++ % vals.length]; }; };
   let r = SB.Personas.rollPerson(seq([0.7, 0.3, 0.1, 0.4, 0.5, 0, 0.55, 0, 0]));
-  eq(r.dice, { sex: 5, age: 2, origin: 1, wealth: 3, looks: 4, american: 4 }, 'one d6 per trait, in order');
-  eq(r.text, 'Woman, 27, Latina American. Middle income: clean, ordinary everyday clothes, mid-range, ' +
-    'nothing designer. Ordinary, pleasant everyday looks.', 'the description reads as a person, not as dice');
+  eq(r.dice, { sex: 5, age: 2, origin: 1, style: 3, looks: 4, american: 4 }, 'one d6 per trait, in order');
+  eq(r.text, 'Woman, 27, Latina American. Clothing: business casual — tailored trousers, a soft blouse, ' +
+    'a light cardigan, low leather flats. Looks: ordinary, pleasant, everyday.',
+    'the description reads as a person, not as dice — and each line says what it is about');
   eq(r.name, 'Sofia Garcia', 'a Latina American is named from the Mexican tables');
 
   r = SB.Personas.rollPerson(seq([0, 0.99, 0.99, 0.99, 0, 0.9999, 0.25, 0, 0]));
-  eq([r.sex, r.age, r.people, r.name, r.wealth, r.looks], ['man', 65, 'Nigerian', 'Emeka Adeyemi', 'wealthy', 'plain'],
+  eq([r.sex, r.age, r.people, r.name, r.looks], ['man', 65, 'Nigerian', 'Emeka Adeyemi', 'plain'],
     '4–6 goes abroad on the d20, named from that country; edge faces and age-band tops are reachable');
 
   r = SB.Personas.rollPerson(seq([0, 0, 0, 0, 0.99, 0, 0.99, 0, 0, 0]));
@@ -4313,11 +4314,14 @@ console.log('\n— roll a person: dice, weighted to the everyday —');
   eq(SB.Personas.looksRolled(r.text), true, 'a rolled description is recognised as rolled');
   eq(SB.Personas.looksRolled('Navy work shirt.'), false, 'a written one is not');
 
-  const n = 6000, c = { mid: 0, middle: 0, average: 0, man: 0, american: 0 }, seen = {};
+  const n = 6000, c = { mid: 0, middle: 0, average: 0, man: 0, american: 0 }, seen = {}, seenStyle = {};
+  let badText = 0;
   for (let i = 0; i < n; i++) {
     const x = SB.Personas.rollPerson();
     if (x.age >= 27 && x.age <= 33) c.mid++;
-    if (x.wealth === 'middle') c.middle++;
+    if (x.style === 'business' || x.style === 'smart') c.middle++;
+    seenStyle[x.style] = 1;
+    if (!/ Clothing: [a-z ]+ — .+\. Looks: /.test(x.text)) badText++;
     if (x.looks === 'average') c.average++;
     if (x.sex === 'man') c.man++;
     if (/American$/.test(x.people)) c.american++;
@@ -4325,7 +4329,11 @@ console.log('\n— roll a person: dice, weighted to the everyday —');
     if (!/^\S+( \S+)+$/.test(x.name)) { eq(x.name, 'a first and last name', 'every roll is named'); break; }
   }
   eq(c.mid / n > 0.6, true, 'most rolls are late 20s / early 30s (' + (c.mid / n).toFixed(2) + ')');
-  eq(c.middle / n > 0.6, true, 'most rolls are middle income (' + (c.middle / n).toFixed(2) + ')');
+  eq(c.middle / n > 0.4 && c.middle / n < 0.6, true, 'about half dress business or smart casual (' + (c.middle / n).toFixed(2) + ')');
+  eq(Object.keys(seenStyle).sort(), Object.keys(SB.Personas.STYLE_WORDS).sort(), 'every clothing style comes up, the rarer ones on a 6');
+  eq(badText, 0, 'every roll labels its clothing and its looks');
+  eq(Object.values(SB.Personas.STYLE_WORDS).every(function (w) { return w.label && w.man && w.woman; }), true,
+    'each style is worded for a man and for a woman');
   eq(c.average / n > 0.6, true, 'most rolls are ordinary looking (' + (c.average / n).toFixed(2) + ')');
   eq(Math.abs(c.man / n - 0.5) < 0.04, true, 'men and women come up evenly (' + (c.man / n).toFixed(2) + ')');
   eq(c.american / n > 0.48 && c.american / n < 0.6, true,

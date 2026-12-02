@@ -1204,17 +1204,21 @@
    * American), 4–6 a d20 on the Modern Roll Tables' country list — the same 20
    * countries whose names live in rollnames.js. The name follows the origin.
    *
-   * Wealth and looks are written as what a camera can see (clothes, faces),
-   * because an image model cannot draw "middle income". A 6 on looks is still a
-   * real person — the reference brief asks for no model looks, and this must
-   * not argue with it.
+   * Style is a kind of clothing, not an income (2026-12-02: "middle income …
+   * nothing designer" read as a sentence about nothing, and every client's
+   * people are dressed for work, not for their bank balance). A 6 on style
+   * rolls a second d6 on the less common looks. Every line names what it is
+   * about — "Clothing:", "Looks:" — so it still reads when the writer, or a
+   * person, sees it out of order. A 6 on looks is still a real person — the
+   * reference brief asks for no model looks, and this must not argue with it.
    */
   const ROLL = {
     sex: ['man', 'man', 'man', 'woman', 'woman', 'woman'],
     age: [[18, 24], [27, 33], [27, 33], [27, 33], [27, 33], [40, 65]],
     origin: ['american', 'american', 'american', 'abroad', 'abroad', 'abroad'],
     american: ['white', 'white', 'white', 'latino', 'black', 'asian'],
-    wealth: ['struggling', 'middle', 'middle', 'middle', 'middle', 'wealthy'],
+    style: ['formal', 'business', 'business', 'smart', 'casual', 'special'],
+    special: ['athleisure', 'outdoor', 'streetwear', 'creative', 'preppy', 'bohemian'],
     looks: ['plain', 'average', 'average', 'average', 'average', 'striking']
   };
   /* where an American's name comes from: [first names, surnames] */
@@ -1229,12 +1233,62 @@
     latino: { man: 'Latino American', woman: 'Latina American' },
     black: { man: 'Black American', woman: 'Black American' },
     asian: { man: 'Asian American', woman: 'Asian American' },
-    struggling: 'Money is tight: worn, practical, slightly faded clothes that do not quite match.',
-    middle: 'Middle income: clean, ordinary everyday clothes, mid-range, nothing designer.',
-    wealthy: 'Well off: tailored, expensive-looking clothes in quality fabrics, well kept.',
-    plain: 'Plain, unremarkable features.',
-    average: 'Ordinary, pleasant everyday looks.',
-    striking: 'Noticeably good-looking, but a real person, not a model.'
+    plain: 'Looks: plain, unremarkable features.',
+    average: 'Looks: ordinary, pleasant, everyday.',
+    striking: 'Looks: noticeably good-looking, but a real person, not a model.'
+  };
+  /* Clothing styles, worded per sex so the picture is unambiguous. */
+  const STYLE_WORDS = {
+    formal: {
+      label: 'business formal',
+      man: 'a tailored dark suit, a crisp white shirt and tie, polished leather shoes',
+      woman: 'a tailored trouser suit, a silk blouse, polished low heels'
+    },
+    business: {
+      label: 'business casual',
+      man: 'pressed chinos, a button-down shirt with no tie, a light V-neck sweater, leather loafers',
+      woman: 'tailored trousers, a soft blouse, a light cardigan, low leather flats'
+    },
+    smart: {
+      label: 'smart casual',
+      man: 'dark jeans, a fitted knit polo under an unstructured blazer, clean white leather sneakers',
+      woman: 'dark jeans, a fitted knit top under a casual blazer, clean white leather sneakers'
+    },
+    casual: {
+      label: 'relaxed casual',
+      man: 'a well-fitting plain T-shirt under an open flannel shirt, jeans, canvas sneakers',
+      woman: 'a soft striped long-sleeve top, relaxed jeans, canvas sneakers'
+    },
+    athleisure: {
+      label: 'athleisure',
+      man: 'a fitted quarter-zip pullover, tapered joggers, running shoes',
+      woman: 'a fitted zip-up athletic jacket, high-waisted leggings, running shoes'
+    },
+    outdoor: {
+      label: 'outdoorsy',
+      man: 'a fleece vest over a long-sleeve henley, hiking trousers, trail boots',
+      woman: 'a fleece vest over a long-sleeve henley, hiking trousers, trail boots'
+    },
+    streetwear: {
+      label: 'streetwear',
+      man: 'an oversized graphic hoodie, wide cargo pants, chunky sneakers, a cap',
+      woman: 'an oversized hoodie, wide cargo pants, chunky sneakers, small hoop earrings'
+    },
+    creative: {
+      label: 'creative',
+      man: 'a boldly coloured patterned shirt, slim black trousers, distinctive glasses, leather boots',
+      woman: 'a bold patterned midi dress, a cropped denim jacket, statement earrings, ankle boots'
+    },
+    preppy: {
+      label: 'preppy',
+      man: 'a cable-knit sweater over an oxford shirt, khaki chinos, boat shoes',
+      woman: 'a cable-knit sweater over a collared shirt, khaki chinos, loafers'
+    },
+    bohemian: {
+      label: 'bohemian',
+      man: 'a loose linen shirt, layered bead bracelets, relaxed cotton trousers, sandals',
+      woman: 'a flowing printed maxi skirt, a loose embroidered top, layered necklaces, sandals'
+    }
   };
 
   /* rng is Math.random unless a test hands in its own. */
@@ -1249,11 +1303,11 @@
   }
 
   function rollPerson(rng) {
-    const dice = { sex: d6(rng), age: d6(rng), origin: d6(rng), wealth: d6(rng), looks: d6(rng) };
+    const dice = { sex: d6(rng), age: d6(rng), origin: d6(rng), style: d6(rng), looks: d6(rng) };
     const sex = ROLL.sex[dice.sex - 1];
     const band = ROLL.age[dice.age - 1];
     const age = band[0] + die(band[1] - band[0] + 1, rng) - 1;
-    const wealth = ROLL.wealth[dice.wealth - 1];
+    let style = ROLL.style[dice.style - 1];
     const looks = ROLL.looks[dice.looks - 1];
 
     let origin, people, firstFrom, lastFrom;
@@ -1275,20 +1329,25 @@
     const ft = nameTable(firstFrom), lt = nameTable(lastFrom);
     const name = ft && lt ? pick(sex === 'man' ? ft.male : ft.female, rng) + ' ' + pick(lt.surnames, rng) : '';
 
+    if (style === 'special') {            // rolled last, so the dice before it read as they always did
+      dice.special = d6(rng);
+      style = ROLL.special[dice.special - 1];
+    }
+    const sw = STYLE_WORDS[style];
     const text = (sex === 'man' ? 'Man' : 'Woman') + ', ' + age + ', ' + people + '. ' +
-      ROLL_WORDS[wealth] + ' ' + ROLL_WORDS[looks];
+      'Clothing: ' + sw.label + ' — ' + sw[sex] + '. ' + ROLL_WORDS[looks];
     return { dice: dice, sex: sex, age: age, origin: origin, people: people, name: name,
-      wealth: wealth, looks: looks, text: text };
+      style: style, looks: looks, text: text };
   }
 
   /* Is this description one a roll wrote (and so is its name)? A re-roll may
    * rename those; a name somebody typed is theirs. */
   function looksRolled(text) {
-    return /^(Man|Woman), \d+, [^.]+\. (Money is tight|Middle income|Well off):/.test(String(text || ''));
+    return /^(Man|Woman), \d+, [^.]+\. (Clothing|Money is tight|Middle income|Well off):/.test(String(text || ''));
   }
 
   SB.Personas = {
-    ROLL: ROLL, rollPerson: rollPerson, looksRolled: looksRolled,
+    ROLL: ROLL, STYLE_WORDS: STYLE_WORDS, rollPerson: rollPerson, looksRolled: looksRolled,
     REF_TEMPLATES: REF_TEMPLATES,
     DEFAULT_REF_TEMPLATE: DEFAULT_REF_TEMPLATE,
     KINDS: KINDS, kindOf: kindOf, ofKind: ofKind, IMAGE_ADVICE: IMAGE_ADVICE,

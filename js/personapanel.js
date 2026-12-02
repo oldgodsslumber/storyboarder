@@ -941,7 +941,7 @@
     if (kind.id === 'person') {
       const acts = SB.el('span', 'lbl-actions');
       const roll = SB.el('button', 'roll-person', '🎲 roll a person');
-      roll.title = 'Roll a d6 each for sex, age, ethnicity, wealth and looks — weighted to the everyday ' +
+      roll.title = 'Roll a d6 each for sex, age, ethnicity, clothing style and looks — weighted to the everyday ' +
         'person — and write the result as the description';
       roll.onclick = function () {
         if ((per.description || '').trim() &&
@@ -963,7 +963,7 @@
         SB.toast('Rolled ' + (renaming ? r.name + ' — ' : '') + (r.sex === 'man' ? '♂' : '♀') +
           ' · age ' + r.dice.age + ' · origin ' + r.dice.origin +
           (r.dice.american ? '→' + r.dice.american : '→d20 ' + r.dice.country) +
-          ' · wealth ' + r.dice.wealth + ' · looks ' + r.dice.looks);
+          ' · style ' + r.dice.style + (r.dice.special ? '→' + r.dice.special : '') + ' · looks ' + r.dice.looks);
       };
       acts.appendChild(roll);
       descLabel.appendChild(acts);
