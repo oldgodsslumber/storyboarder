@@ -1110,6 +1110,40 @@
           orderNow.indexOf(added.id) + ' vs ' + orderNow.indexOf(wpMade[0].id));
         t('its card says what kind of room it is', /this huddle space/.test(addedCard.textContent), '');
 
+        addRow = document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"] .site-add');
+        addRow.querySelector('select').value = 'exec';
+        addRow.querySelector('.site-add-blank').click();
+        var blankRoom = P().personas[P().personas.length - 1];
+        t('"write it" adds a blank room of that kind under the main location, caret in its description',
+          blankRoom.siteRole === 'exec' && blankRoom.description === '' && blankRoom.siteId === wpMade[0].id &&
+          document.activeElement && document.activeElement.closest('.persona') &&
+          document.activeElement.closest('.persona').dataset.id === blankRoom.id, blankRoom.name);
+        document.activeElement.blur();
+        nBefore = P().personas.length;
+        document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"] .site-add-all').click();
+        t('"one of each" rolls all five kinds of room',
+          P().personas.length === nBefore + 5 && P().personas.slice(nBefore).every(function (x) {
+            return x.siteId === wpMade[0].id; }), P().personas.length - nBefore);
+
+        var roleSel = document.querySelector('.lib-refs .persona[data-id="' + blankRoom.id + '"] .site-role');
+        roleSel.value = 'office';
+        roleSel.dispatchEvent(new Event('change'));
+        t('a room\'s kind can be changed on its card', blankRoom.siteRole === 'office' &&
+          /this private office/.test(document.querySelector('.lib-refs .persona[data-id="' + blankRoom.id + '"]').textContent), '');
+
+        var handPlace = SB.Personas.add(P(), { kind: 'place', name: 'Rooftop', description: 'Gravel roof, HVAC units.' });
+        SB.app.changed(true);
+        document.querySelector('.lib-tabs button[data-kind="place"]').click();
+        var joinSel = document.querySelector('.lib-refs .persona[data-id="' + handPlace.id + '"] .site-join');
+        t('a hand-made location offers to go under a main location', !!joinSel, '');
+        joinSel.value = wpMade[0].id;
+        joinSel.dispatchEvent(new Event('change'));
+        t('and once picked, it shares the building and keeps its own words',
+          handPlace.siteId === wpMade[0].id && handPlace.description === 'Gravel roof, HVAC units.' &&
+          !!document.querySelector('.lib-refs .persona[data-id="' + handPlace.id + '"] .site-inherit'), '');
+        t('room cards do not offer to join (they are already in one)',
+          !document.querySelector('.lib-refs .persona[data-id="' + wpMade[1].id + '"] .site-join'), '');
+
         document.querySelector('.lib-refs .persona[data-id="' + wpMade[2].id + '"] .site-detach').click();
         t('"detach" takes one room out, keeping the building in its own text',
           wpMade[2].siteId === undefined && /steel doors/.test(wpMade[2].description) &&

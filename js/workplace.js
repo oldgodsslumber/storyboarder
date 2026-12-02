@@ -256,8 +256,9 @@
   }
 
   /* One more room, added later from the main location's card. Rolled the
-     same way, named after the company, never repeating a name on the board. */
-  function addRoom(p, home, role, rng) {
+     same way, named after the company, never repeating a name on the board.
+     `blank` leaves the description empty, for the user to write. */
+  function addRoom(p, home, role, rng, blank) {
     const r = room(role);
     if (!r || !home || !home.site) return null;
     const taken = {};
@@ -270,10 +271,34 @@
         if (!taken[name.toLowerCase()]) break;
       }
     }
-    const per = SB.Personas.add(p, { kind: 'place', name: name, description: roomText(r, rng) });
+    const per = SB.Personas.add(p, { kind: 'place', name: name, description: blank ? '' : roomText(r, rng) });
     per.siteId = home.id;
     per.siteRole = r.role;
     return per;
+  }
+
+  /* One of every kind of room, rolled. */
+  function addAll(p, home, rng) {
+    if (!home || !home.site) return [];
+    return ROOMS.map(function (r) { return addRoom(p, home, r.role, rng); });
+  }
+
+  /* The main locations on a board: the places that hold a building. */
+  function roots(p) {
+    return SB.Personas.all(p).filter(function (x) { return x.site && SB.Personas.siteOf(p, x) === x; });
+  }
+
+  /* Put a location made by hand under a main location. Its own description
+     stays as written; the building is added on top whenever it is read. A
+     main location cannot go under another, and only places join. */
+  function join(p, per, home, role) {
+    if (!per || !home || per === home || per.site || !home.site) return false;
+    if (SB.Personas.siteOf(p, home) !== home) return false;
+    if ((SB.Personas.kindOf ? SB.Personas.kindOf(per).id : per.kind) !== 'place') return false;
+    per.siteId = home.id;
+    if (role && room(role)) per.siteRole = role; else delete per.siteRole;
+    SB.Personas.touch(per);
+    return true;
   }
 
   /* Make the cards. `shared` is the building text as it stood when Build was
@@ -317,7 +342,7 @@
   SB.Workplace = {
     TABLES: TABLES, WORD1: WORD1, WORD2: WORD2, SITE_TRAITS: SITE_TRAITS, ROOMS: ROOMS,
     room: room, rollSite: rollSite, reroll: reroll, sharedText: sharedText, summary: summary,
-    plan: plan, build: build, addRoom: addRoom, countOf: countOf
+    plan: plan, build: build, addRoom: addRoom, addAll: addAll, roots: roots, join: join, countOf: countOf
   };
 
 })(window.SB);

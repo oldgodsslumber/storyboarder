@@ -742,6 +742,9 @@ button.linkish{
 .site-add{display:flex;align-items:center;gap:6px;margin:4px 0 6px}
 .site-add .box-label{margin:0}
 .site-add select{font-size:11px}
+.site-add{flex-wrap:wrap}
+.site-inherit-links .site-role,.site-join{font-size:11px}
+.site-join-row{margin:2px 0 6px}
 .persona.kind-place{border-top-color:var(--scene)}
 .persona.kind-thing{border-top-color:var(--accent2)}
 .persona-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}

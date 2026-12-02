@@ -686,20 +686,35 @@
         o.value = r.role; o.textContent = r.one;
         pickRoom.appendChild(o);
       });
-      const addBtn = SB.el('button', 'mini site-add-go', '+ add room');
-      addBtn.title = 'Roll another room in this workplace. It shares the building above.';
-      addBtn.onclick = function () {
-        const made = SB.Workplace.addRoom(p, per, pickRoom.value);
-        if (!made) return;
+      const landed = function (made, focus) {
+        if (!made.length) return;
         SB.app.changed(true);
         renderRefs();
-        setStatus('added ' + made.name + ' to ' + (per.name || 'the workplace') + '.');
-        const card = root && root.querySelector('.persona[data-id="' + made.id + '"]');
+        setStatus('added ' + made.map(function (x) { return x.name; }).join(', ') + ' to ' +
+          (per.name || 'the workplace') + '.');
+        const card = root && root.querySelector('.persona[data-id="' + made[made.length - 1].id + '"]');
         if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        const box = focus && card && card.querySelector('textarea.persona-text:not(.site-shared)');
+        if (box) box.focus();
       };
-      add.appendChild(SB.el('span', 'box-label', 'add a room'));
+      const addBtn = SB.el('button', 'mini site-add-go', '🎲 roll it');
+      addBtn.title = 'Roll another room of this kind. It shares the building above.';
+      addBtn.onclick = function () { landed([SB.Workplace.addRoom(p, per, pickRoom.value)].filter(Boolean)); };
+      const blankBtn = SB.el('button', 'mini site-add-blank', '✎ write it');
+      blankBtn.title = 'Add a room of this kind with an empty description, for you to write. ' +
+        'It still shares the building above.';
+      blankBtn.onclick = function () {
+        landed([SB.Workplace.addRoom(p, per, pickRoom.value, null, true)].filter(Boolean), true);
+      };
+      const allBtn = SB.el('button', 'mini site-add-all', '+ one of each');
+      allBtn.title = 'Roll one of every kind of room: ' +
+        SB.Workplace.ROOMS.map(function (r) { return r.one; }).join(', ') + '.';
+      allBtn.onclick = function () { landed(SB.Workplace.addAll(p, per)); };
+      add.appendChild(SB.el('span', 'box-label', 'add a'));
       add.appendChild(pickRoom);
       add.appendChild(addBtn);
+      add.appendChild(blankBtn);
+      add.appendChild(allBtn);
       fields.appendChild(add);
     } else if (site) {
       const inh = SB.el('div', 'site-inherit');
@@ -722,6 +737,21 @@
         el.focus();
       };
       links.appendChild(go);
+      const kindSel = document.createElement('select');
+      kindSel.className = 'site-role';
+      kindSel.title = 'What kind of room this is';
+      [{ role: '', one: 'room' }].concat(SB.Workplace.ROOMS).forEach(function (r) {
+        const o = document.createElement('option');
+        o.value = r.role; o.textContent = r.one;
+        if ((per.siteRole || '') === r.role) o.selected = true;
+        kindSel.appendChild(o);
+      });
+      kindSel.onchange = function () {
+        if (kindSel.value) per.siteRole = kindSel.value; else delete per.siteRole;
+        SB.app.changed(true);
+        renderRefs();
+      };
+      links.appendChild(kindSel);
       const off = SB.el('button', 'mini link site-detach', 'detach');
       off.title = 'Take this room out of the workplace. The building is written into its own ' +
         'description, so nothing is lost; it just stops following edits to the building.';
@@ -734,6 +764,34 @@
       inh.appendChild(links);
       fields.appendChild(SB.el('div', 'box-label', 'the building — from ' + (site.name || 'the reception')));
       fields.appendChild(inh);
+    }
+    if (!site && SB.Workplace && SB.Personas.kindOf(per).id === 'place') {
+      const homes = SB.Workplace.roots(p);
+      if (homes.length) {
+        const joinRow = SB.el('div', 'site-join-row');
+        const joinSel = document.createElement('select');
+        joinSel.className = 'site-join';
+        joinSel.title = 'Put this location under a main location. Its own description stays; ' +
+          'the building is added on top of it in every prompt.';
+        const none = document.createElement('option');
+        none.value = ''; none.textContent = 'put under a main location…';
+        joinSel.appendChild(none);
+        homes.forEach(function (h) {
+          const o = document.createElement('option');
+          o.value = h.id; o.textContent = h.name || h.site.company || 'workplace';
+          joinSel.appendChild(o);
+        });
+        joinSel.onchange = function () {
+          const home = SB.Personas.find(p, joinSel.value);
+          if (!home || !SB.Workplace.join(p, per, home)) return;
+          SB.app.changed(true);
+          renderRefs();
+          setStatus((per.name || 'this location') + ' is now under ' + (home.name || 'the workplace') +
+            ' and shares its building. Pick what kind of room it is on its card.');
+        };
+        joinRow.appendChild(joinSel);
+        fields.appendChild(joinRow);
+      }
     }
     if (site) wrap.classList.add(site === per ? 'site-home' : 'in-site');
 

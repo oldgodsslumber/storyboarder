@@ -4408,6 +4408,26 @@ console.log('\n— build a workplace: one building, many rooms —');
   eq(W.addRoom(ar, arHome, 'huddle').name, 'Arctec huddle space B', 'the next is lettered');
   eq(W.addRoom(ar, arMade[1], 'office'), null, 'only the main location takes new rooms');
   eq(W.addRoom(ar, arHome, 'garage'), null, 'and only rooms it knows');
+  const bl = W.addRoom(ar, arHome, 'open', null, true);
+  eq(bl.description === '' && bl.siteId === arHome.id && bl.siteRole === 'open', true,
+    'a room can be added blank, to write by hand, still under the main location');
+  eq(SB.Personas.describe(ar, bl).indexOf(arHome.site.shared) === 0, true, 'and reads as just the building until written');
+  const each = W.addAll(ar, arHome);
+  eq(each.map(function (x) { return x.siteRole; }), ['conference', 'huddle', 'exec', 'office', 'open'],
+    '"one of each" adds every kind of room');
+  eq(new Set(SB.Personas.all(ar).map(function (x) { return x.name; })).size, SB.Personas.all(ar).length,
+    'without repeating a name');
+  eq(W.roots(ar).map(function (x) { return x.id; }), [arHome.id], 'the board\'s main locations are the ones holding a building');
+  const hand = SB.Personas.add(ar, { kind: 'place', name: 'Server room', description: 'Racks and blinking lights.' });
+  eq(W.join(ar, hand, arHome) && hand.siteId === arHome.id && !hand.siteRole, true,
+    'a location made by hand can be put under a main location');
+  eq(SB.Personas.describe(ar, hand).indexOf('Racks and blinking lights. ' + arHome.site.shared) === 0, true,
+    'keeping its own words, with the building on top');
+  eq(W.join(ar, hand, arMade[1]), false, 'a room is not a main location');
+  const pal = SB.Personas.add(ar, { kind: 'person', name: 'Pal', description: 'x' });
+  eq(W.join(ar, pal, arHome), false, 'a person cannot join a building');
+  const other = W.build(ar, s2, { conference: 0, huddle: 0, exec: 0, office: 0, open: 0 })[0];
+  eq(W.join(ar, other, arHome), false, 'nor can a main location go under another');
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed\n');
