@@ -277,6 +277,21 @@
     const tabs = btns;
     r1.appendChild(tabs);
     r1.appendChild(SB.el('span', 'spacer'));
+    /* every scene's missing prompts at once — with Copilot, one round */
+    {
+      let miss = 0;
+      P().scenes.forEach(function (sc) { miss += sceneWork(sc, im, vm).miss; });
+      const anyRun = Object.keys(SCENE_RUN).length > 0;
+      if (miss || anyRun) {
+        const all = SB.Focus.costly(SB.el('button', 'tb primary pt-write-all'));
+        all.textContent = anyRun ? 'Writing…' : 'Write all missing (' + miss + ')';
+        all.disabled = anyRun;
+        all.title = 'Write every prompt the board is still missing, in every scene' +
+          (SB.Providers.active().batch ? ' — all in one Copilot round.' : ', one at a time.');
+        all.onclick = function () { writeScenes(P().scenes); };
+        r1.appendChild(all);
+      }
+    }
     [['Fold all', true], ['Unfold all', false]].forEach(function (f) {
       const b = SB.el('button', 'tb pt-foldall', f[0]);
       b.onclick = function () { foldAll(f[1]); };
@@ -550,24 +565,31 @@
     b.textContent = running ? 'Writing…' : 'Write missing (' + w.miss + ')';
     b.disabled = running;
     b.title = 'Write every prompt this scene is still missing, one at a time.';
-    b.onclick = function () { writeScene(sc); };
+    b.onclick = function () { writeScenes([sc]); };
     return b;
   }
 
-  function writeScene(sc) {
-    if (SCENE_RUN[sc.id]) return;
+  /* One scene ("Write missing") or the whole board ("Write all missing"). */
+  function writeScenes(list) {
+    list = list.filter(function (sc) { return !SCENE_RUN[sc.id]; });
+    if (!list.length) return;
     const p = P(), im = SB.Model.imageModel(p), vm = SB.Model.videoModel(p);
     const jobs = [];
-    sc.shots.forEach(function (sh) {
+    const whole = list.length > 1;
+    list.forEach(function (sc) { sc.shots.forEach(function (sh) {
       if (sh.noShot || !SB.Model.described(sh)) return;
       const roles = {};
       const pi = im && sh.prompts[im.id], pv = vm && sh.prompts[vm.id];
       if (im && !(pi && pi.imagePrompt) && !SB.Prompts.writing(sh.id, 'imagePrompt')) roles.image = true;
       if (vm && !(pv && pv.videoPrompt) && !SB.Prompts.writing(sh.id, 'videoPrompt')) roles.video = true;
       if (roles.image || roles.video) jobs.push({ sh: sh, roles: roles });
-    });
-    if (!jobs.length) { setStatus('Nothing in this scene can be written — the cards missing prompts have no description yet.', true); return; }
-    SCENE_RUN[sc.id] = true;
+    }); });
+    if (!jobs.length) {
+      setStatus('Nothing in ' + (whole ? 'the board' : 'this scene') +
+        ' can be written — the cards missing prompts have no description yet.', true);
+      return;
+    }
+    list.forEach(function (sc) { SCENE_RUN[sc.id] = true; });
     render();
     let i = 0, failed = 0, firstErr = null, stopped = false;
     /* A failure that every card will hit (no server, no key, the day's limit, a proxy) stops the run at the
@@ -579,12 +601,12 @@
     };
     const next = function () {
       if (i >= jobs.length || stopped) {
-        delete SCENE_RUN[sc.id];
+        list.forEach(function (sc) { delete SCENE_RUN[sc.id]; });
         if (failed && firstErr) {
           const msg = (firstErr.message || String(firstErr));
           writeError(firstErr);   // the dialog for a blocked network, a toast otherwise
           if (!(SB.netKind && SB.netKind(firstErr))) setStatus((stopped ? 'stopped: ' : '') + failed + ' failed — ' + msg, true);
-        } else setStatus('scene written', false);
+        } else setStatus(whole ? 'board written' : 'scene written', false);
         refreshUsage();
         SB.Focus.defer('promptpanel', render);
         return;

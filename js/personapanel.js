@@ -175,6 +175,11 @@
       }
     });
 
+    bulkBtn = SB.Focus.costly(SB.el('button', 'tb write-unwritten'));
+    bulkBtn.onclick = function () { writeAllRefs(); };
+    h.appendChild(bulkBtn);
+    paintBulk();
+
     /* Demoted on purpose: generating a cast is what you do once, and it had no
        business owning the top of this panel for the rest of the project. */
     const bGen = SB.el('button', 'tb', '✦ Generate from script ▾');
@@ -271,6 +276,118 @@
         document.removeEventListener('mousedown', away);
       });
     }, 0);
+  }
+
+  /* ------------------------------------------- reference-prompt writing */
+
+  const WRITING = {};     // subject id -> true while its reference prompt is being written
+
+  /* One subject's reference-image prompt, from its description (with the
+     building, for a workplace room). Resolves once it is stored. */
+  function writeRef(per) {
+    const p = P();
+    const kind = SB.Personas.kindOf(per);
+    const m = SB.Model.imageModel(p);
+    const brand = SB.Brand.brandOf(p);
+    const sys = brand.enabled
+      ? 'HOUSE STYLE\n\n' + brand.text + '\n\n' + SB.Brand.REFERENCE_RIDER
+      : SB.Brand.REFERENCE_RIDER;
+    WRITING[per.id] = true;
+    return SB.Prompts.raw(
+      'Write one still-image prompt for ' + (m ? m.name : 'an image model') +
+      ' that produces ' + kind.refBrief + '.\n\n' +
+      kind.label.toUpperCase() + ':\n' + SB.Personas.describe(p, per),
+      { type: 'OBJECT', properties: { imagePrompt: { type: 'STRING' } }, required: ['imagePrompt'] },
+      sys
+    ).then(function (out) {
+      delete WRITING[per.id];
+      /* the key asked for, or a near miss a schema-less model is apt to use */
+      const got = out && (out.imagePrompt || out.prompt || out.image_prompt || out.text ||
+        (typeof out === 'object' ? Object.values(out).filter(function (v) { return typeof v === 'string' && v.trim(); })[0] : ''));
+      if (!got || !String(got).trim()) {
+        throw new Error('The writer answered without a prompt \u2014 try again, or switch writer in the Create panel.');
+      }
+      per.imagePrompt = String(got).trim();
+      SB.Personas.touch(per);
+    }, function (e) { delete WRITING[per.id]; throw e; });
+  }
+
+  /* Subjects a bulk write would take: described, no prompt yet, not already being written. */
+  function unwritten(p) {
+    return SB.Personas.all(p).filter(function (x) {
+      return !String(x.imagePrompt || '').trim() && !WRITING[x.id] && !!SB.Personas.describe(p, x).trim();
+    });
+  }
+
+  let bulkRun = null;      // { done, total } while "write all unwritten" runs
+  let bulkBtn = null;
+
+  function paintBulk() {
+    if (!bulkBtn || !P()) return;
+    const n = unwritten(P()).length;
+    bulkBtn.style.display = n || bulkRun ? '' : 'none';
+    bulkBtn.disabled = !!bulkRun;
+    bulkBtn.textContent = bulkRun ? 'Writing… (' + bulkRun.done + ' of ' + bulkRun.total + ')'
+      : '✎ Write all unwritten (' + n + ')';
+    bulkBtn.title = 'Write the reference-image prompt for every subject that has a description but no prompt yet' +
+      (SB.Providers.active().batch ? ' — all in one Copilot round.' : ', one at a time.');
+  }
+
+  /* Every unwritten reference prompt. Copilot gets them all in one round;
+     a per-call writer goes one at a time and stops at a failure every one of
+     them would hit (no key, the day's limit, no network). */
+  function writeAllRefs() {
+    const p = P();
+    if (bulkRun || !p) return;
+    const list = unwritten(p);
+    if (!list.length) { setStatus('Every described subject already has a reference prompt.'); return; }
+    const prov = SB.Providers.active();
+    if (!prov.ready()) { SB.toast(prov.notReady(), true); return; }
+    bulkRun = { done: 0, total: list.length };
+    let failed = 0, firstErr = null, stopped = false;
+    const fatal = function (e) {
+      const m = String((e && e.message) || e || '');
+      return !!(e && e.cancelled) || !!(SB.netKind && SB.netKind(e)) ||
+        /(429|401|403)|quota|rate|limit|no google api key|could not reach|failed to fetch|network|blocked|refused|not reachable|is it running/i.test(m);
+    };
+    const one = function (per) {
+      return writeRef(per).catch(function (e) {
+        failed++;
+        if (!firstErr) firstErr = e;
+        if (fatal(e)) stopped = true;
+      }).then(function () {
+        bulkRun.done++;
+        SB.app.changed(false);
+        paintBulk();
+        /* the cards show each prompt as it lands, without taking a caret */
+        SB.Focus.defer('personapanel-bulk', render);
+      });
+    };
+    const finish = function () {
+      bulkRun = null;
+      SB.app.changed(true);
+      render();
+      if (firstErr && SB.apiBlocked(firstErr, writeAllRefs)) return;
+      if (failed) setStatus((stopped ? 'stopped: ' : '') + failed + ' could not be written — ' +
+        ((firstErr && firstErr.message) || firstErr), true);
+      else setStatus('wrote ' + list.length + ' reference prompt' + (list.length === 1 ? '' : 's') + '.');
+    };
+    paintBulk();
+    render();
+    if (prov.batch) {
+      setStatus('sent ' + list.length + ' reference prompt' + (list.length === 1 ? '' : 's') +
+        ' to Copilot — in Copilot, say “' + SB.CopilotJobs.PHRASE + '”');
+      Promise.all(list.map(one)).then(finish);
+      return;
+    }
+    let i = 0;
+    const next = function () {
+      if (i >= list.length || stopped) { finish(); return; }
+      const per = list[i++];
+      setStatus('writing ' + (per.name || 'a subject') + ' (' + i + ' of ' + list.length + ')…');
+      one(per).then(next);
+    };
+    next();
   }
 
   /* ----------------------------------------------------- workplace popover */
@@ -477,6 +594,7 @@
   function renderRefs() {
     if (!refsEl || !P()) return;
     const p = P();
+    paintBulk();
     refsEl.innerHTML = '';
 
     /* The filter moves for reasons other than a tab being clicked — adding a
@@ -857,6 +975,7 @@
     d.addEventListener('input', function () {
       per.description = d.value;
       SB.Personas.touch(per);
+      paintBulk();
       SB.Store.touch();
       /* the cards carrying this may now be showing a prompt written against
          the old wardrobe */
@@ -874,6 +993,7 @@
     ip.placeholder = 'The prompt that makes this reference frame.';
     ip.addEventListener('input', function () {
       per.imagePrompt = ip.value;
+      paintBulk();
       SB.Personas.touch(per);
       SB.Store.touch();
     });
@@ -888,32 +1008,13 @@
     };
     foot.appendChild(copy);
 
-    const write = SB.el('button', 'mini', 'write it for me');
+    const write = SB.el('button', 'mini', WRITING[per.id] ? 'writing…' : 'write it for me');
     write.title = 'Ask the writer model for a reference-frame prompt from the description';
+    write.disabled = !!WRITING[per.id];
     write.onclick = function () {
       if (!SB.Personas.describe(P(), per)) { SB.toast('Write a description first', true); return; }
       write.disabled = true;
-      const m = SB.Model.imageModel(P());
-      const brand = SB.Brand.brandOf(P());
-      const sys = brand.enabled
-        ? 'HOUSE STYLE\n\n' + brand.text + '\n\n' + SB.Brand.REFERENCE_RIDER
-        : SB.Brand.REFERENCE_RIDER;
-      SB.Prompts.raw(
-        'Write one still-image prompt for ' + (m ? m.name : 'an image model') +
-        ' that produces ' + kind.refBrief + '.\n\n' +
-        kind.label.toUpperCase() + ':\n' + SB.Personas.describe(P(), per),
-        { type: 'OBJECT', properties: { imagePrompt: { type: 'STRING' } }, required: ['imagePrompt'] },
-        sys
-      ).then(function (out) {
-        /* the key asked for, or a near miss a schema-less model is apt to use */
-        const got = out && (out.imagePrompt || out.prompt || out.image_prompt || out.text ||
-          (typeof out === 'object' ? Object.values(out).filter(function (v) { return typeof v === 'string' && v.trim(); })[0] : ''));
-        if (!got || !String(got).trim()) {
-          write.disabled = false;
-          SB.toast('The writer answered without a prompt \u2014 try again, or switch writer in the Create panel.', true);
-          return;
-        }
-        per.imagePrompt = String(got).trim();
+      writeRef(per).then(function () {
         ip.value = per.imagePrompt;
         write.disabled = false;
         SB.app.changed(true);

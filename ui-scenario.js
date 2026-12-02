@@ -680,13 +680,60 @@
       document.querySelectorAll('.pt-oncards input[type=checkbox]')[0].click();
       document.querySelectorAll('.pt-oncards input[type=checkbox]')[1].click();
 
-      // prompts are written one shot at a time — there is no bulk run
+      // each row writes its own; "Write all missing" writes the board (Copilot: one round)
       {
-        const heads = Array.prototype.map.call(
-          document.querySelectorAll('.lib-head .tb'),
-          function (b) { return b.textContent; }).join(' ');
-        t('no button writes a whole board at once',
-          !/Write \d+ missing|Generate \d+/.test(heads), heads);
+        const im0 = SB.Model.imageModel(P()), vm0 = SB.Model.videoModel(P());
+        let boardMiss = 0;
+        P().scenes.forEach(function (sc) {
+          sc.shots.forEach(function (sh) {
+            if (sh.noShot) return;
+            if (im0 && !((sh.prompts[im0.id] || {}).imagePrompt)) boardMiss++;
+            if (vm0 && !((sh.prompts[vm0.id] || {}).videoPrompt)) boardMiss++;
+          });
+        });
+        let wall = document.querySelector('.lib-head .pt-write-all');
+        t('the header offers "Write all missing", counting the whole board',
+          boardMiss ? !!wall && wall.textContent === 'Write all missing (' + boardMiss + ')' : !wall,
+          (wall ? wall.textContent : 'none') + ' / ' + boardMiss);
+        if (wall) {
+          const genWas = SB.Prompts.generateFor, provWas = SB.Providers.active;
+          const asked = [];
+          let release;
+          const gate = new Promise(function (r) { release = r; });
+          SB.Prompts.generateFor = function (sh, roles) { asked.push(sh.id); return gate; };
+          /* cards in two scenes with something to work from */
+          const lent = [];
+          P().scenes.slice(0, 2).forEach(function (sc) {
+            sc.shots.filter(function (sh) { return !sh.noShot; }).slice(0, 2).forEach(function (sh) {
+              if (!SB.Model.described(sh)) { lent.push(sh); sh.description = 'A test card for the bulk write.'; }
+            });
+          });
+          SB.PromptPanel.refresh();
+          wall = document.querySelector('.lib-head .pt-write-all');
+          SB.Providers.active = function () { return Object.assign({}, provWas.call(SB.Providers), { batch: true }); };
+          wall.click();
+          const want = [];
+          P().scenes.forEach(function (sc) {
+            sc.shots.forEach(function (sh) {
+              if (sh.noShot || !SB.Model.described(sh)) return;
+              const pi = im0 && sh.prompts[im0.id], pv = vm0 && sh.prompts[vm0.id];
+              if ((im0 && !(pi && pi.imagePrompt)) || (vm0 && !(pv && pv.videoPrompt))) want.push(sh.id);
+            });
+          });
+          t('with Copilot it sends every described card on the board at once',
+            want.length > 0 && asked.length === want.length && want.every(function (id) { return asked.indexOf(id) >= 0; }),
+            asked.length + ' of ' + want.length);
+          const busy = document.querySelector('.lib-head .pt-write-all');
+          t('and says it is writing while they are out', !!busy && busy.disabled && /Writing/.test(busy.textContent),
+            busy ? busy.textContent : 'gone');
+          release();
+          await new Promise(function (r) { setTimeout(r, 50); });
+          SB.Focus.flush();
+          SB.Prompts.generateFor = genWas;
+          SB.Providers.active = provWas;
+          lent.forEach(function (sh) { sh.description = ''; });
+          SB.PromptPanel.refresh();
+        }
         const rowGen = document.querySelectorAll('.pt-row .pt-foot .mini.primary');
         t('every row has its own generate instead',
           rowGen.length === document.querySelectorAll('.pt-row').length * 2,
@@ -1011,6 +1058,63 @@
         window.confirm = confirmWasR;
         per2.description = 'Navy work shirt.';
         rollBox.value = per2.description;
+      }
+
+      // write every unwritten reference prompt at once
+      {
+        const libP = P();
+        const subjA = SB.Personas.add(libP, { kind: 'person', name: 'Bulk A', description: 'A tall man in a grey coat.' });
+        const subjB = SB.Personas.add(libP, { kind: 'thing', name: 'Bulk B', description: 'A brass key.' });
+        const subjC = SB.Personas.add(libP, { kind: 'place', name: 'Bulk C', description: '' });
+        const subjD = SB.Personas.add(libP, { kind: 'person', name: 'Bulk D', description: 'Has one.', imagePrompt: 'Kept as it was.' });
+        subjD.imagePrompt = 'Kept as it was.';
+        SB.app.changed(true);
+        document.querySelector('.lib-tabs button[data-kind="all"]').click();
+        const ub = document.querySelector('.lib-head .write-unwritten');
+        const expect = SB.Personas.all(libP).filter(function (x) {
+          return !String(x.imagePrompt || '').trim() && SB.Personas.describe(libP, x).trim();
+        }).length;
+        t('the library offers "Write all unwritten", counting described subjects with no prompt',
+          !!ub && ub.textContent === '✎ Write all unwritten (' + expect + ')', ub ? ub.textContent : 'none');
+        const rawWasU = SB.Prompts.raw, provWasU = SB.Providers.active;
+        const seen = [];
+        let releaseU;
+        const gateU = new Promise(function (r) { releaseU = r; });
+        SB.Prompts.raw = function (text) {
+          seen.push(text);
+          return gateU.then(function () { return { imagePrompt: 'Ref for ' + (text.match(/:\n(.*)$/) || ['', '?'])[1] }; });
+        };
+        SB.Providers.active = function () { return Object.assign({}, provWasU.call(SB.Providers), { batch: true, ready: function () { return true; } }); };
+        ub.click();
+        t('with Copilot every one is asked in the same round', seen.length === expect, seen.length + ' of ' + expect);
+        t('skipping a subject with no description, and one already written',
+          !seen.some(function (x) { return /Has one\./.test(x); }), '');
+        t('the button says it is writing', ub.disabled && /Writing… \(0 of /.test(ub.textContent), ub.textContent);
+        releaseU();
+        await new Promise(function (r) { setTimeout(r, 50); });
+        SB.Focus.flush();
+        t('each lands as its own reference prompt', subjA.imagePrompt === 'Ref for A tall man in a grey coat.' &&
+          subjB.imagePrompt === 'Ref for A brass key.', subjA.imagePrompt + ' | ' + subjB.imagePrompt);
+        t('the blank one and the written one are left alone',
+          !subjC.imagePrompt && subjD.imagePrompt === 'Kept as it was.', '');
+        const ub2 = document.querySelector('.lib-head .write-unwritten');
+        t('and the button counts down to nothing', !!ub2 && ub2.style.display === 'none', ub2 && ub2.textContent);
+
+        /* one at a time when each call is a call, and a wall stops the run */
+        subjA.imagePrompt = ''; subjB.imagePrompt = '';
+        SB.Providers.active = function () { return Object.assign({}, provWasU.call(SB.Providers), { batch: false, ready: function () { return true; } }); };
+        let calls = 0;
+        SB.Prompts.raw = function () { calls++; return Promise.reject(new Error('429 quota exceeded')); };
+        const apiWas = SB.apiBlocked;
+        SB.apiBlocked = function () { return false; };
+        document.querySelector('.lib-head .write-unwritten').click();
+        await new Promise(function (r) { setTimeout(r, 50); });
+        t('a per-call writer stops at the first wall instead of spending a call per subject', calls === 1, calls);
+        SB.apiBlocked = apiWas;
+        SB.Prompts.raw = rawWasU;
+        SB.Providers.active = provWasU;
+        [subjA, subjB, subjC, subjD].forEach(function (x) { SB.Personas.remove(libP, x.id); });
+        SB.app.changed(true);
       }
 
       // build a workplace: dice, one building shared by every room
