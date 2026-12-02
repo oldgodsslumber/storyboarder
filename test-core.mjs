@@ -4278,18 +4278,29 @@ console.log('\n— build a workplace: one building, many rooms —');
     'company names from the megacorp words, the doc\'s repeated "Axiom" listed once');
 
   const seq = function (vals) { let i = 0; return function () { return vals[i++ % vals.length]; }; };
-  /* building 3 (mid-rise), fitout 2, style 2, accent 1, floor 1, ceiling 1, rooms d6 4 → 2, then the name */
-  const site = W.rollSite(seq([0.4, 0.2, 0.2, 0, 0, 0, 0.5, 0.5, 0.575]));
+  /* building 3 (mid-rise), setting 3 (town), fitout 2, style 2, accent 1, floor 1, ceiling 1,
+     rooms d6 4 → 2, then the name */
+  const site = W.rollSite(seq([0.4, 0.4, 0.2, 0.2, 0, 0, 0, 0.5, 0.5, 0.575]));
   eq(site.company, 'Vantage Analytics', 'the company is word 1 + word 2');
-  eq(site.dice, { building: 3, fitout: 2, style: 2, accent: 1, floor: 1, ceiling: 1, rooms: 4 }, 'a d6 per trait');
+  eq(site.dice, { building: 3, setting: 3, fitout: 2, style: 2, accent: 1, floor: 1, ceiling: 1, rooms: 4 }, 'a d6 per trait');
   const shared = W.sharedText(site);
-  eq(shared, 'Part of the Vantage Analytics offices, in a mid-rise office building in the city. ' +
+  eq(shared, 'Part of the Vantage Analytics offices, in a mid-rise office building in a medium-sized town. ' +
     'Well kept and current, with mid-range office furniture. Modern and neutral: white walls, light oak, ' +
     'grey upholstery. Accent colour navy blue, on chairs, a feature wall and the signage. Floor of ' +
     'mid-grey carpet tile; a white drop ceiling with square LED panels. Windows: tall windows in regular ' +
-    'rows looking out on the office buildings across the street.', 'the building is written once, as prose');
-  eq(/skyline/.test(W.sharedText({ company: 'X Y', dice: Object.assign({}, site.dice, { building: 5 }) })), true,
-    'the building decides the view — a tower looks out on the skyline');
+    'rows looking out on a main street of three- and four-storey brick buildings, shopfronts and street trees.',
+    'the building is written once, as prose');
+  eq(W.TABLES.setting.map(function (x) { return x.label; }), ['downtown', 'downtown', 'medium-sized town',
+    'medium-sized town', 'campus', 'campus'], 'three settings: downtown, a medium-sized town, a campus');
+  const at = function (b, s) { return W.sharedText({ company: 'X Y', dice: Object.assign({}, site.dice, { building: b, setting: s }) }); };
+  eq(/downtown, among the skyscrapers.*looking out on the glass and steel skyscrapers/.test(at(3, 1)), true,
+    'downtown: skyscrapers out of the window');
+  eq(/on a landscaped corporate campus.*lawns, mature trees and other low buildings in the distance/.test(at(1, 5)), true,
+    'a campus: trees and distant buildings');
+  eq(/looking down on the downtown skyscrapers/.test(at(5, 1)), true, 'a tower looks down on its setting');
+  eq(/looking down on the low rooftops of a medium-sized town/.test(at(5, 3)), true, '(any of them)');
+  const oldSite = { company: 'X Y', dice: { building: 2, fitout: 2, style: 2, accent: 1, floor: 1, ceiling: 1 } };
+  eq(/medium-sized town/.test(W.sharedText(oldSite)), true, 'a site rolled before settings existed reads the middle face');
   W.reroll(site, 'accent', seq([0.99]));
   eq(site.dice.accent, 6, 'one trait re-rolls alone');
   eq(site.dice.floor, 1, 'and leaves the others where they were');
@@ -4297,24 +4308,28 @@ console.log('\n— build a workplace: one building, many rooms —');
   const plan = W.plan(site, {});
   eq(plan.map(function (c) { return c.name; }), ['Vantage reception', 'Vantage conference room A',
     'Vantage conference room B', 'Vantage huddle space', 'Vantage executive office', 'Vantage private office',
-    'Vantage open office'],
+    'Vantage open office', 'Vantage exterior'],
     'the rolled conference count and one of every other room, named after the company');
-  eq(W.ROOMS.map(function (r) { return r.role; }), ['conference', 'huddle', 'exec', 'office', 'open'],
-    'five kinds of room: conference, huddle, executive office, private office, open office');
-  eq(W.plan(site, { conference: 0, huddle: 2, exec: 0, office: 3, open: 0 }).map(function (c) { return c.name; }),
+  eq(W.ROOMS.map(function (r) { return r.role; }), ['conference', 'huddle', 'exec', 'office', 'open', 'exterior'],
+    'five kinds of room, and the outside: conference, huddle, executive office, private office, open office, exterior');
+  eq(W.plan(site, {}).filter(function (c) { return c.role === 'exterior'; })[0].description,
+    'A main street in a medium-sized town: low brick and stone buildings, shopfronts, street trees, a few parked cars. ' +
+    'A mid-rise office building of pale stone with tall windows in regular rows. A sign with the Vantage Analytics ' +
+    'name by the entrance.', 'the exterior is the setting, the building\'s face and the company sign');
+  eq(W.plan(site, { conference: 0, huddle: 2, exec: 0, office: 3, open: 0, exterior: 0 }).map(function (c) { return c.name; }),
     ['Vantage reception', 'Vantage huddle space A', 'Vantage huddle space B', 'Vantage private office A',
       'Vantage private office B', 'Vantage private office C'], 'any count of each room, lettered when there are several');
   eq(W.plan(site, { exec: 9 }).filter(function (c) { return c.role === 'exec'; }).length, 3, 'a count is capped');
-  eq(W.plan(site, {}).slice(1).every(function (c) {
+  eq(W.plan(site, {}).slice(1).filter(function (c) { return c.role !== 'exterior'; }).every(function (c) {
     return W.TABLES[c.role].some(function (t) { return c.description.indexOf(t) === 0; });
   }), true, 'every room is described from its own table');
-  eq(W.plan(site, { conference: 1, huddle: 0, exec: false, office: false, open: false }).map(function (c) { return c.role; }),
+  eq(W.plan(site, { conference: 1, huddle: 0, exec: false, office: false, open: false, exterior: false }).map(function (c) { return c.role; }),
     ['reception', 'conference'], 'the choices made before Build are honoured');
 
   const p = SB.Model.newProject();
   const lone = SB.Personas.add(p, { kind: 'place', name: 'Car park', description: 'Wet tarmac at night.' });
   const before = SB.Personas.all(p).map(function (x) { return SB.Personas.describe(p, x); });
-  const made = W.build(p, site, { conference: 1, huddle: 0, exec: 0 });
+  const made = W.build(p, site, { conference: 1, huddle: 0, exec: 0, exterior: 0 });
   const rec = made[0], conf = made[1], open = made[3];
   eq(made.length, 4, 'Build makes every card in the plan');
   eq(made.every(function (x) { return x.kind === 'place'; }), true, 'all of them ordinary locations');
@@ -4413,7 +4428,7 @@ console.log('\n— build a workplace: one building, many rooms —');
     'a room can be added blank, to write by hand, still under the main location');
   eq(SB.Personas.describe(ar, bl).indexOf(arHome.site.shared) === 0, true, 'and reads as just the building until written');
   const each = W.addAll(ar, arHome);
-  eq(each.map(function (x) { return x.siteRole; }), ['conference', 'huddle', 'exec', 'office', 'open'],
+  eq(each.map(function (x) { return x.siteRole; }), ['conference', 'huddle', 'exec', 'office', 'open', 'exterior'],
     '"one of each" adds every kind of room');
   eq(new Set(SB.Personas.all(ar).map(function (x) { return x.name; })).size, SB.Personas.all(ar).length,
     'without repeating a name');
@@ -4428,6 +4443,14 @@ console.log('\n— build a workplace: one building, many rooms —');
   eq(W.join(ar, pal, arHome), false, 'a person cannot join a building');
   const other = W.build(ar, s2, { conference: 0, huddle: 0, exec: 0, office: 0, open: 0 })[0];
   eq(W.join(ar, other, arHome), false, 'nor can a main location go under another');
+
+  /* the exterior is under the main location but outside the building */
+  const ext = each[5];
+  eq(SB.Personas.describe(ar, ext), ext.description, 'an exterior reads as its own text: no carpet, no ceiling');
+  eq(SB.Personas.siteOf(ar, ext) === arHome, true, 'yet it stays grouped with its workplace');
+  const extText = ext.description;
+  SB.Personas.detach(ar, ext);
+  eq(ext.description, extText, 'and detaching it does not write the indoors into it');
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed\n');

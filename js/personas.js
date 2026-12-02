@@ -283,6 +283,8 @@
   function describe(p, per) {
     const own = String((per && per.description) || '').trim();
     const s = siteOf(p, per);
+    /* an exterior shares the company, not the carpet: its own text only */
+    if (s && s !== per && per.siteRole === 'exterior') return own;
     const shared = s ? String(s.site.shared || '').trim() : '';
     if (!shared) return own;
     const parts = [own, shared];
@@ -306,14 +308,14 @@
     if (per.site) {
       const shared = String(per.site.shared || '').trim();
       all(p).filter(function (x) { return x.siteId === per.id; }).forEach(function (room) {
-        bake(room, shared);
+        if (room.siteRole !== 'exterior') bake(room, shared);
         delete room.siteId;
       });
       return;
     }
     if (per.siteId) {
       const s = find(p, per.siteId);
-      if (s && s.site) bake(per, String(s.site.shared || '').trim());
+      if (s && s.site && per.siteRole !== 'exterior') bake(per, String(s.site.shared || '').trim());
       delete per.siteId;
       touch(per);
     }

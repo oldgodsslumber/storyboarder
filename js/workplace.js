@@ -35,31 +35,61 @@
     'Services', 'Manufacturing', 'Distribution', 'Communications', 'Security', 'Defense', 'Energy', 'Financial',
     'Medical', 'Aerospace', 'Environmental'];
 
-  /* One entry per face of the d6. The building decides the windows and the
-     view, so a suburban office park never looks out on a skyline. */
+  /* One entry per face of the d6. The building decides the kind of windows
+     and its own face from the street; the SETTING decides what is outside. */
   const OFFICE_PARK = {
-    label: 'suburban office park',
-    text: 'a two-storey suburban office park building',
-    windows: 'wide horizontal ribbon windows looking out on a car park and young trees'
+    label: 'low-rise',
+    text: 'a low two-storey office building',
+    windows: 'wide horizontal ribbon windows',
+    outside: 'A low two-storey office building of pale cladding and long bands of tinted windows.'
   };
   const MID_RISE = {
-    label: 'mid-rise city building',
-    text: 'a mid-rise office building in the city',
-    windows: 'tall windows in regular rows looking out on the office buildings across the street'
+    label: 'mid-rise',
+    text: 'a mid-rise office building',
+    windows: 'tall windows in regular rows',
+    outside: 'A mid-rise office building of pale stone with tall windows in regular rows.'
   };
   const TOWER = {
     label: 'glass tower',
-    text: 'a glass high-rise tower, high up',
-    windows: 'floor-to-ceiling glass with the city skyline below'
+    text: 'a glass high-rise tower',
+    windows: 'floor-to-ceiling glass, high up,',
+    high: true,
+    outside: 'A glass high-rise office tower rising above the street.'
   };
   const WAREHOUSE = {
     label: 'converted warehouse',
     text: 'a converted brick warehouse',
-    windows: 'large steel-framed factory windows looking out on a street of older brick buildings'
+    windows: 'large steel-framed factory windows',
+    outside: 'An old brick warehouse converted to offices, with large steel-framed windows.'
+  };
+
+  /* Where the building stands: what every window looks out on, and what an
+     exterior shot shows around it. `below` is the view from a tower. */
+  const DOWNTOWN = {
+    label: 'downtown',
+    text: 'downtown, among the skyscrapers',
+    view: 'the glass and steel skyscrapers across the street',
+    below: 'the downtown skyscrapers and the streets far below',
+    outside: 'A busy downtown street lined with glass and steel skyscrapers, traffic on the road and people on the pavement.'
+  };
+  const TOWN = {
+    label: 'medium-sized town',
+    text: 'in a medium-sized town',
+    view: 'a main street of three- and four-storey brick buildings, shopfronts and street trees',
+    below: 'the low rooftops of a medium-sized town, green hills beyond',
+    outside: 'A main street in a medium-sized town: low brick and stone buildings, shopfronts, street trees, a few parked cars.'
+  };
+  const CAMPUS = {
+    label: 'campus',
+    text: 'on a landscaped corporate campus',
+    view: 'lawns, mature trees and other low buildings in the distance',
+    below: 'a green campus of lawns, trees and scattered low buildings',
+    outside: 'A landscaped corporate campus: lawns, mature trees and footpaths, other office buildings in the distance, a quiet loop road.'
   };
 
   const TABLES = {
     building: [OFFICE_PARK, MID_RISE, MID_RISE, MID_RISE, TOWER, WAREHOUSE],
+    setting: [DOWNTOWN, DOWNTOWN, TOWN, TOWN, CAMPUS, CAMPUS],
     fitout: [
       { label: 'tired', text: 'Tired and dated: scuffed paint, worn edges, a few mismatched chairs.' },
       { label: 'mid-range', text: 'Well kept and current, with mid-range office furniture.' },
@@ -169,7 +199,9 @@
     { role: 'huddle', label: 'Huddle spaces', one: 'huddle space', name: 'huddle space', max: 3, def: 1 },
     { role: 'exec', label: 'Executive offices', one: 'executive office', name: 'executive office', max: 3, def: 1 },
     { role: 'office', label: 'Private offices', one: 'private office', name: 'private office', max: 3, def: 1 },
-    { role: 'open', label: 'Open offices', one: 'open office', name: 'open office', max: 2, def: 1 }
+    { role: 'open', label: 'Open offices', one: 'open office', name: 'open office', max: 2, def: 1 },
+    /* outside, not in: it does not take the building's indoor text */
+    { role: 'exterior', label: 'Exteriors', one: 'exterior', name: 'exterior', max: 2, def: 1, outside: true }
   ];
   function room(role) { return ROOMS.filter(function (r) { return r.role === role; })[0] || null; }
 
@@ -177,7 +209,7 @@
   function die(n, rng) { return Math.min(n, 1 + Math.floor((rng || Math.random)() * n)); }
   function d6(rng) { return die(6, rng); }
 
-  const SITE_TRAITS = ['building', 'fitout', 'style', 'accent', 'floor', 'ceiling'];
+  const SITE_TRAITS = ['building', 'setting', 'fitout', 'style', 'accent', 'floor', 'ceiling'];
 
   function company(rng) {
     return WORD1[die(WORD1.length, rng) - 1] + ' ' + WORD2[die(WORD2.length, rng) - 1];
@@ -196,17 +228,26 @@
     return site;
   }
 
-  function pickOf(trait, dice) { return TABLES[trait][dice[trait] - 1]; }
+  /* a site built before a trait existed reads that trait's middle face */
+  function pickOf(trait, dice) { return TABLES[trait][((dice && dice[trait]) || 3) - 1]; }
 
   /* The building, written once: what every room in it shares. */
   function sharedText(site) {
     const d = site.dice;
     const b = pickOf('building', d);
-    return 'Part of the ' + site.company + ' offices, in ' + b.text + '. ' +
+    const at = pickOf('setting', d);
+    return 'Part of the ' + site.company + ' offices, in ' + b.text + ' ' + at.text + '. ' +
       pickOf('fitout', d).text + ' ' + pickOf('style', d).text + ' ' +
       'Accent colour ' + pickOf('accent', d).text + ', on chairs, a feature wall and the signage. ' +
       'Floor of ' + pickOf('floor', d).text + '; ' + pickOf('ceiling', d).text + '. ' +
-      'Windows: ' + b.windows + '.';
+      'Windows: ' + b.windows + (b.high ? ' looking down on ' + at.below : ' looking out on ' + at.view) + '.';
+  }
+
+  /* The outside of the building, for an establishing shot. Written from the
+     dice, not from the building text: floors and ceilings are no use out here. */
+  function exteriorText(site) {
+    return pickOf('setting', site.dice).outside + ' ' + pickOf('building', site.dice).outside +
+      ' A sign with the ' + site.company + ' name by the entrance.';
   }
 
   function summary(site) {
@@ -231,7 +272,8 @@
     return Math.max(0, Math.min(r.max, n | 0));
   }
 
-  function roomText(r, rng) {
+  function roomText(r, rng, site) {
+    if (r.outside) return exteriorText(site);
     return TABLES[r.role][d6(rng) - 1] + (r.walls ? ' ' + TABLES.walls[d6(rng) - 1] : '');
   }
 
@@ -248,7 +290,7 @@
       for (let i = 0; i < n; i++) {
         out.push({
           role: r.role, name: short + ' ' + r.name + (n > 1 ? ' ' + 'ABCDEFGH'.charAt(i) : ''),
-          description: roomText(r, rng)
+          description: roomText(r, rng, site)
         });
       }
     });
@@ -271,7 +313,7 @@
         if (!taken[name.toLowerCase()]) break;
       }
     }
-    const per = SB.Personas.add(p, { kind: 'place', name: name, description: blank ? '' : roomText(r, rng) });
+    const per = SB.Personas.add(p, { kind: 'place', name: name, description: blank ? '' : roomText(r, rng, home.site) });
     per.siteId = home.id;
     per.siteRole = r.role;
     return per;
@@ -341,7 +383,8 @@
 
   SB.Workplace = {
     TABLES: TABLES, WORD1: WORD1, WORD2: WORD2, SITE_TRAITS: SITE_TRAITS, ROOMS: ROOMS,
-    room: room, rollSite: rollSite, reroll: reroll, sharedText: sharedText, summary: summary,
+    room: room, rollSite: rollSite, reroll: reroll, sharedText: sharedText, exteriorText: exteriorText,
+    summary: summary,
     plan: plan, build: build, addRoom: addRoom, addAll: addAll, roots: roots, join: join, countOf: countOf
   };
 

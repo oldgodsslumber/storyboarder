@@ -286,7 +286,7 @@
     const pop = SB.el('div', 'lib-pop workplace-pop');
     pop.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
 
-    const LABELS = { building: 'Building', fitout: 'Fit-out', style: 'Style', accent: 'Accent',
+    const LABELS = { building: 'Building', setting: 'Setting', fitout: 'Fit-out', style: 'Style', accent: 'Accent',
       floor: 'Floor', ceiling: 'Ceiling' };
     let edited = false;
     const shared = document.createElement('textarea');
@@ -669,7 +669,7 @@
           /* the rooms' greyed copies follow as you type, without a re-render
              (which would take the caret out of this box) */
           const copy = root && root.querySelector('.persona[data-id="' + r.id + '"] .site-inherit-text');
-          if (copy) copy.textContent = sh.value || '(the building has no description yet)';
+          if (copy && r.siteRole !== 'exterior') copy.textContent = sh.value || '(the building has no description yet)';
         });
         SB.Store.touch();
         SB.Board.refreshCastRows();
@@ -718,7 +718,9 @@
       fields.appendChild(add);
     } else if (site) {
       const inh = SB.el('div', 'site-inherit');
-      inh.appendChild(SB.el('div', 'site-inherit-text', site.site.shared || '(the building has no description yet)'));
+      inh.appendChild(SB.el('div', 'site-inherit-text', per.siteRole === 'exterior'
+        ? '(an exterior: the building’s indoor description — floor, ceiling, furniture — is not added to it)'
+        : site.site.shared || '(the building has no description yet)'));
       const links = SB.el('div', 'site-inherit-links');
       const go = SB.el('button', 'mini link', 'edit the building in ' + (site.name || 'the reception'));
       go.onclick = function () {
@@ -796,7 +798,7 @@
     if (site) wrap.classList.add(site === per ? 'site-home' : 'in-site');
 
     /* ---- description ---- */
-    const descLabel = SB.el('div', 'box-label', site && site !== per ? 'this ' + ((SB.Workplace.room(per.siteRole) || {}).one || 'room') + ' — on top of the building'
+    const descLabel = SB.el('div', 'box-label', site && site !== per ? 'this ' + ((SB.Workplace.room(per.siteRole) || {}).one || 'room') + (per.siteRole === 'exterior' ? ' — the outside, on its own' : ' — on top of the building')
       : site ? 'the reception itself — the main location' : kind.descLabel);
     fields.appendChild(descLabel);
     const d = document.createElement('textarea');

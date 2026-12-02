@@ -1030,8 +1030,11 @@
         t('the building text is shown before anything is made',
           /^Part of the .+ offices, in /.test(wpShared.value), wpShared.value.slice(0, 60));
         t('nothing is made by opening it', P().personas.length === personasBefore, P().personas.length);
-        t('the popover offers a count of each of the five rooms',
-          wpPop.querySelectorAll('.wp-count').length === 5, wpPop.querySelectorAll('.wp-count').length);
+        t('the popover offers a count of each of the five rooms and the exterior',
+          wpPop.querySelectorAll('.wp-count').length === 6, wpPop.querySelectorAll('.wp-count').length);
+        t('and a setting to roll: downtown, a town or a campus',
+          !!wpPop.querySelector('.wp-reroll[data-trait="setting"]'), '');
+        wpPop.querySelector('.wp-count[data-role="exterior"]').value = '0';
         wpPop.querySelector('.wp-rooms').value = '2';
         ['huddle', 'exec', 'office', 'open'].forEach(function (r) {
           wpPop.querySelector('.wp-count[data-role="' + r + '"]').value = '1';
@@ -1093,7 +1096,7 @@
         document.activeElement.blur();
 
         var addRow = document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"] .site-add');
-        t('the main location can add a room later', !!addRow && addRow.querySelectorAll('option').length === 5, '');
+        t('the main location can add a room later', !!addRow && addRow.querySelectorAll('option').length === 6, '');
         addRow.querySelector('select').value = 'huddle';
         var nBefore = P().personas.length;
         addRow.querySelector('.site-add-go').click();
@@ -1121,8 +1124,8 @@
         document.activeElement.blur();
         nBefore = P().personas.length;
         document.querySelector('.lib-refs .persona[data-id="' + wpMade[0].id + '"] .site-add-all').click();
-        t('"one of each" rolls all five kinds of room',
-          P().personas.length === nBefore + 5 && P().personas.slice(nBefore).every(function (x) {
+        t('"one of each" rolls every kind of room, and an exterior',
+          P().personas.length === nBefore + 6 && P().personas.slice(nBefore).every(function (x) {
             return x.siteId === wpMade[0].id; }), P().personas.length - nBefore);
 
         var roleSel = document.querySelector('.lib-refs .persona[data-id="' + blankRoom.id + '"] .site-role');
@@ -1141,6 +1144,11 @@
         t('and once picked, it shares the building and keeps its own words',
           handPlace.siteId === wpMade[0].id && handPlace.description === 'Gravel roof, HVAC units.' &&
           !!document.querySelector('.lib-refs .persona[data-id="' + handPlace.id + '"] .site-inherit'), '');
+        var extRoom = P().personas.filter(function (x) { return x.siteRole === 'exterior' && x.siteId === wpMade[0].id; })[0];
+        var extCard = extRoom && document.querySelector('.lib-refs .persona[data-id="' + extRoom.id + '"]');
+        t('an exterior card says the indoors is not added to it',
+          !!extCard && /not added/.test(extCard.querySelector('.site-inherit-text').textContent) &&
+          !/steel doors/.test(extCard.querySelector('.site-inherit-text').textContent), '');
         t('room cards do not offer to join (they are already in one)',
           !document.querySelector('.lib-refs .persona[data-id="' + wpMade[1].id + '"] .site-join'), '');
 
