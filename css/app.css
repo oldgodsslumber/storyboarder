@@ -736,6 +736,10 @@ button.linkish{
 .site-inherit-text{max-height:6.5em;overflow:auto;white-space:pre-wrap}
 .site-inherit-links{display:flex;gap:10px;flex-wrap:wrap}
 .workplace-pop{width:360px}
+.person-pop{width:360px}
+.person-pop .wp-val{flex:1;min-width:0;font-size:11.5px}
+.person-pop .pp-preview{width:100%;opacity:.85}
+.lbl-actions .roll-more{padding:0 5px;margin-left:-2px}
 .workplace-pop .wp-val{flex:1;min-width:0;font-size:11.5px}
 .workplace-pop .pp-row input[type=text]{flex:1}
 .workplace-pop .wp-counts{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin:2px 0 8px}

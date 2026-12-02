@@ -1122,6 +1122,48 @@
         rollBox.value = per2.description;
       }
 
+      // ▾ beside the roll: set a person by hand, trait by trait
+      {
+        const hp = SB.Personas.add(P(), { kind: 'person', name: 'New person', description: '' });
+        SB.app.changed(true);
+        document.querySelector('.lib-tabs button[data-kind="all"]').click();
+        let card = document.querySelector('.lib-refs .persona[data-id="' + hp.id + '"]');
+        card.querySelector('.roll-more').click();
+        const pp = document.querySelector('.person-pop');
+        t('the ▾ opens a popover of the person\'s traits', !!pp, '');
+        t('each with a die beside it', pp.querySelectorAll('.wp-reroll').length === 6, pp.querySelectorAll('.wp-reroll').length);
+        const setSel = function (k, v) {
+          const el = pp.querySelector('.wp-val[data-trait="' + k + '"]');
+          el.value = v;
+          el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input'));
+        };
+        setSel('sex', 'woman');
+        setSel('age', '44');
+        setSel('origin', 'Brazil');
+        setSel('style', 'monochrome');
+        const pv = pp.querySelector('.pp-preview');
+        t('the description follows what is picked', /^Woman, 44, Brazilian\. Clothing: modern minimal/.test(pv.value), pv.value.slice(0, 60));
+        setSel('name', 'Ana Hand');
+        setSel('sex', 'man');
+        t('a typed name is kept when the sex changes', pp.querySelector('.wp-val[data-trait="name"]').value === 'Ana Hand', '');
+        pp.querySelector('.wp-reroll[data-trait="age"]').click();
+        t('rolling one trait keeps the rest', /^Man, \d+, Brazilian\. Clothing: modern minimal/.test(pv.value), pv.value.slice(0, 60));
+        pp.querySelector('.pp-use').click();
+        t('Use this on an empty card writes it straight in, with the name',
+          hp.description === pv.value && hp.name === 'Ana Hand' && !document.querySelector('.person-pop'), hp.name + ' / ' + hp.description.slice(0, 40));
+        card = document.querySelector('.lib-refs .persona[data-id="' + hp.id + '"]');
+        card.querySelector('.roll-more').click();
+        const pp2 = document.querySelector('.person-pop');
+        const use2 = pp2.querySelector('.pp-use');
+        const before = hp.description;
+        use2.click();
+        t('over a written description it asks in place first', use2.classList.contains('arm') && hp.description === before, use2.textContent);
+        use2.click();
+        t('and the second click replaces it', hp.description !== before && /^(Man|Woman), /.test(hp.description), hp.description.slice(0, 40));
+        SB.Personas.remove(P(), hp.id);
+        SB.app.changed(true);
+      }
+
       // removing a subject asks inside its card, like a board card, never a pop-up
       {
         const gone = SB.Personas.add(P(), { kind: 'thing', name: 'Doomed Mug', description: 'A mug.' });

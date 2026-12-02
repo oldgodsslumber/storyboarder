@@ -1350,6 +1350,73 @@
       style: style, looks: looks, text: text };
   }
 
+  /* ---- Setting a person by hand ----
+   *
+   * The ▾ beside "roll a person" opens the traits one at a time, like the
+   * workplace popover: each picked from a list or rolled on its own die. A
+   * person here is the object rollPerson returns; these keep its words
+   * (people, text) in step with whatever was changed. */
+  function originChoices() {
+    const out = ROLL.american.filter(function (k, i, a) { return a.indexOf(k) === i; })
+      .map(function (k) { return { id: k, label: ROLL_WORDS[k].man.replace(/^Latino/, 'Latino/a') }; });
+    (SB.RollNames || []).forEach(function (t) {
+      if (t.country === 'United States') return;        // the American faces cover it
+      out.push({ id: t.country, label: t.people + ' (' + t.country + ')' });
+    });
+    return out;
+  }
+  function styleChoices() {
+    return Object.keys(STYLE_WORDS).map(function (k) { return { id: k, label: STYLE_WORDS[k].label }; });
+  }
+  const LOOKS_LABELS = { plain: 'plain', average: 'ordinary', striking: 'good-looking' };
+  function looksChoices() {
+    return ['plain', 'average', 'striking'].map(function (k) { return { id: k, label: LOOKS_LABELS[k] }; });
+  }
+
+  function peopleOf(origin, sex) {
+    if (ROLL_WORDS[origin] && ROLL_WORDS[origin][sex]) return ROLL_WORDS[origin][sex];
+    const t = nameTable(origin);
+    return t ? t.people : String(origin || '');
+  }
+  function personText(r) {
+    const sw = STYLE_WORDS[r.style] || STYLE_WORDS.business;
+    return (r.sex === 'man' ? 'Man' : 'Woman') + ', ' + r.age + ', ' + r.people + '. ' +
+      'Clothing: ' + sw.label + ' — ' + sw[r.sex] + '. ' + ROLL_WORDS[r.looks] + ' ' + ROLL_WORDS.groomed[r.sex];
+  }
+  function nameFor(r, rng) {
+    let firstFrom = r.origin, lastFrom = r.origin;
+    if (AMERICAN_NAMES[r.origin]) {
+      firstFrom = AMERICAN_NAMES[r.origin][0];
+      lastFrom = AMERICAN_NAMES[r.origin][1];
+      if (Array.isArray(lastFrom)) lastFrom = pick(lastFrom, rng);
+    }
+    const ft = nameTable(firstFrom), lt = nameTable(lastFrom);
+    return ft && lt ? pick(r.sex === 'man' ? ft.male : ft.female, rng) + ' ' + pick(lt.surnames, rng) : '';
+  }
+  function settle(r) {
+    r.people = peopleOf(r.origin, r.sex);
+    r.text = personText(r);
+    return r;
+  }
+  /* One trait set by hand. Age is a number, the rest an id from its choices. */
+  function setPersonTrait(r, k, v) {
+    if (k === 'age') {
+      const n = parseInt(v, 10);
+      if (n >= 16 && n <= 99) r.age = n;
+    } else if (k === 'name') r.name = String(v || '');
+    else r[k] = v;
+    return settle(r);
+  }
+  /* One trait rolled again, on the same dice the whole roll uses. */
+  function rerollPersonTrait(r, k, rng) {
+    if (['name', 'sex', 'age', 'origin', 'style', 'looks'].indexOf(k) < 0) return r;
+    const x = rollPerson(rng);
+    if (k === 'name') r.name = nameFor(r, rng);
+    else if (k === 'origin') r.origin = x.origin;
+    else r[k] = x[k];
+    return settle(r);
+  }
+
   /* Is this description one a roll wrote (and so is its name)? A re-roll may
    * rename those; a name somebody typed is theirs. */
   function looksRolled(text) {
@@ -1358,6 +1425,8 @@
 
   SB.Personas = {
     ROLL: ROLL, STYLE_WORDS: STYLE_WORDS, rollPerson: rollPerson, looksRolled: looksRolled,
+    originChoices: originChoices, styleChoices: styleChoices, looksChoices: looksChoices,
+    personText: personText, nameFor: nameFor, setPersonTrait: setPersonTrait, rerollPersonTrait: rerollPersonTrait,
     REF_TEMPLATES: REF_TEMPLATES,
     DEFAULT_REF_TEMPLATE: DEFAULT_REF_TEMPLATE,
     KINDS: KINDS, kindOf: kindOf, ofKind: ofKind, IMAGE_ADVICE: IMAGE_ADVICE,

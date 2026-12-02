@@ -4315,6 +4315,31 @@ console.log('\n— roll a person: dice, weighted to the everyday —');
   eq(SB.Personas.looksRolled(r.text), true, 'a rolled description is recognised as rolled');
   eq(SB.Personas.looksRolled('Navy work shirt.'), false, 'a written one is not');
 
+  /* set by hand, one trait at a time (the ▾ popover) */
+  {
+    const PS = SB.Personas;
+    const h = PS.rollPerson();
+    PS.setPersonTrait(h, 'sex', 'woman');
+    PS.setPersonTrait(h, 'age', '52');
+    PS.setPersonTrait(h, 'origin', 'Japan');
+    PS.setPersonTrait(h, 'style', 'preppy');
+    PS.setPersonTrait(h, 'looks', 'striking');
+    eq(/^Woman, 52, Japanese\. Clothing: preppy — .+ Looks: noticeably good-looking/.test(h.text), true,
+      'each trait set by hand is what the description says: ' + h.text.slice(0, 50));
+    eq(PS.originChoices().filter(c => c.id === 'United States').length, 0, 'the US is the American faces, not listed twice');
+    eq(PS.originChoices().length, 4 + SB.RollNames.length - 1, 'four American faces and every other country');
+    eq(PS.styleChoices().length, Object.keys(PS.STYLE_WORDS).length, 'every clothing style can be picked');
+    PS.setPersonTrait(h, 'age', 'abc');
+    eq(h.age, 52, 'an age that is not a number is ignored');
+    h.name = 'Kept Name';
+    PS.rerollPersonTrait(h, 'clothing-not-a-trait');
+    PS.rerollPersonTrait(h, 'style');
+    eq([h.name, h.sex, h.age, h.origin], ['Kept Name', 'woman', 52, 'Japan'], 'rolling one trait leaves the others');
+    const nm = PS.nameFor(h);
+    eq(SB.RollNames.filter(x => x.country === 'Japan')[0].female.indexOf(nm.split(' ')[0]) >= 0, true,
+      'a name for a Japanese woman comes from the Japanese women\'s names');
+  }
+
   const n = 6000, c = { mid: 0, middle: 0, average: 0, man: 0, american: 0 }, seen = {}, seenStyle = {};
   let badText = 0;
   for (let i = 0; i < n; i++) {

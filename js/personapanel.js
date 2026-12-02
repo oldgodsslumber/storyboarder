@@ -390,6 +390,142 @@
     next();
   }
 
+  /* ------------------------------------------------------- person popover */
+
+  /* The ▾ beside "roll a person": the same dice, one trait at a time, each one
+     picked from a list or rolled on its own — the workplace popover's shape.
+     It starts from a fresh roll; "Use this" writes it to the card, asking in
+     place first if that would replace a description already written. */
+  function personPop(anchor, per, usePerson) {
+    const old = document.querySelector('.lib-pop');
+    if (old) old.remove();
+    const PS = SB.Personas;
+    const r = PS.rollPerson();
+    let nameTyped = false;
+    const pop = SB.el('div', 'lib-pop person-pop');
+    pop.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+
+    const preview = document.createElement('textarea');
+    preview.className = 'persona-text pp-preview';
+    preview.rows = 4;
+    preview.readOnly = true;
+    const fields = {};
+    const paint = function () {
+      fields.name.value = r.name;
+      fields.sex.value = r.sex;
+      fields.age.value = String(r.age);
+      fields.origin.value = r.origin;
+      fields.style.value = r.style;
+      fields.looks.value = r.looks;
+      preview.value = r.text;
+    };
+    /* a new sex or origin wants a name to match, unless one was typed */
+    const renameIf = function (k) {
+      if ((k === 'sex' || k === 'origin') && !nameTyped) r.name = PS.nameFor(r);
+    };
+    const die = function (k) {
+      const b = SB.el('button', 'mini wp-reroll', '🎲');
+      b.dataset.trait = k;
+      b.title = 'Roll the ' + (k === 'style' ? 'clothing' : k) + ' again';
+      b.onclick = function () {
+        if (k === 'name') nameTyped = false;
+        PS.rerollPersonTrait(r, k);
+        renameIf(k);
+        paint();
+      };
+      return b;
+    };
+    const row = function (label, k, ctl) {
+      const rw = SB.el('div', 'pp-row');
+      rw.appendChild(SB.el('label', null, label));
+      ctl.classList.add('wp-val');
+      ctl.dataset.trait = k;
+      fields[k] = ctl;
+      rw.appendChild(ctl);
+      rw.appendChild(die(k));
+      pop.appendChild(rw);
+    };
+    const select = function (k, list) {
+      const sel = document.createElement('select');
+      sel.className = 'pp-pick';
+      list.forEach(function (c) {
+        const o = document.createElement('option');
+        o.value = c.id; o.textContent = c.label;
+        sel.appendChild(o);
+      });
+      sel.addEventListener('change', function () {
+        PS.setPersonTrait(r, k, sel.value);
+        renameIf(k);
+        paint();
+      });
+      return sel;
+    };
+
+    const nm = document.createElement('input');
+    nm.type = 'text';
+    nm.addEventListener('input', function () {
+      nameTyped = true;
+      PS.setPersonTrait(r, 'name', nm.value);
+    });
+    row('Name', 'name', nm);
+    row('Sex', 'sex', select('sex', [{ id: 'man', label: 'man' }, { id: 'woman', label: 'woman' }]));
+    const age = document.createElement('input');
+    age.type = 'number';
+    age.min = 16; age.max = 99;
+    age.addEventListener('input', function () {
+      PS.setPersonTrait(r, 'age', age.value);
+      preview.value = r.text;
+    });
+    row('Age', 'age', age);
+    row('Origin', 'origin', select('origin', PS.originChoices()));
+    row('Clothing', 'style', select('style', PS.styleChoices()));
+    row('Looks', 'looks', select('looks', PS.looksChoices()));
+
+    pop.appendChild(SB.el('div', 'box-label', 'the description it writes'));
+    pop.appendChild(preview);
+    paint();
+
+    const acts = SB.el('div', 'pp-actions');
+    const all = SB.el('button', 'tb', '🎲 roll all');
+    all.onclick = function () {
+      const typed = nameTyped ? r.name : null;
+      Object.assign(r, PS.rollPerson());
+      if (typed != null) r.name = typed;
+      paint();
+    };
+    acts.appendChild(all);
+    const go = SB.el('button', 'tb on pp-use', 'Use this');
+    go.title = 'Write this person into the card';
+    const use = function () {
+      usePerson(r, nameTyped);
+      pop.remove();
+    };
+    /* over a written description, ask in place — the same as the roll button */
+    SB.armButton(go, 'replace the description?', use);
+    const armedUse = go.onclick;
+    go.onclick = function (ev) {
+      if (!go.classList.contains('arm') && !(per.description || '').trim()) { ev.stopPropagation(); use(); return; }
+      armedUse.call(go, ev);
+    };
+    acts.appendChild(go);
+    pop.appendChild(acts);
+    pop.appendChild(SB.el('div', 'pp-note',
+      'Pick any trait, or roll it on its own die. Dice, no AI. A name you type here is kept; ' +
+      'otherwise a new sex or origin brings a name to match.'));
+
+    document.body.appendChild(pop);
+    const rc = anchor.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(rc.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+    pop.style.top = Math.max(8, Math.min(rc.bottom + 4, window.innerHeight - pop.offsetHeight - 8)) + 'px';
+    setTimeout(function () {
+      document.addEventListener('mousedown', function away(ev) {
+        if (pop.contains(ev.target)) return;
+        pop.remove();
+        document.removeEventListener('mousedown', away);
+      });
+    }, 0);
+  }
+
   /* ----------------------------------------------------- workplace popover */
 
   /* Dice, no writer call (workplace.js). Every trait shows what it rolled and
@@ -982,21 +1118,28 @@
       const roll = SB.el('button', 'roll-person', '🎲 roll a person');
       roll.title = 'Roll a d6 each for sex, age, ethnicity, clothing style and looks — weighted to the everyday ' +
         'person — and write the result as the description';
-      const doRoll = function () {
-        const r = SB.Personas.rollPerson();
-        /* The name comes with the roll only while it is nobody's choice: empty,
-           the placeholder, or exactly the name the last roll gave. Anything
-           typed since — even over a rolled name — is kept. (Reading whether
-           the DESCRIPTION looked rolled renamed "Detective Kay" on a re-roll.) */
+      /* Put a person (rolled, or set in the ▾ popover) on this card.
+         The name comes with it only while it is nobody's choice: empty, the
+         placeholder, or exactly the name the last roll gave. Anything typed
+         since — even over a rolled name — is kept. (Reading whether the
+         DESCRIPTION looked rolled renamed "Detective Kay" on a re-roll.) A name
+         typed in the popover itself is a choice, and always goes on. */
+      const usePerson = function (r, nameChosen) {
         const nm = (per.name || '').trim();
-        const renaming = r.name && (!nm || nm === 'New ' + kind.one || (per.rolledName && nm === per.rolledName));
+        const renaming = r.name && (nameChosen || !nm || nm === 'New ' + kind.one ||
+          (per.rolledName && nm === per.rolledName));
         d.value = r.text;
         d.dispatchEvent(new Event('input'));
         if (renaming) {
           name.value = r.name;
           name.dispatchEvent(new Event('input'));
-          per.rolledName = r.name;
+          if (nameChosen) delete per.rolledName; else per.rolledName = r.name;
         }
+        return renaming;
+      };
+      const doRoll = function () {
+        const r = SB.Personas.rollPerson();
+        const renaming = usePerson(r, false);
         SB.toast('Rolled ' + (renaming ? r.name + ' — ' : '') + (r.sex === 'man' ? '♂' : '♀') +
           ' · age ' + r.dice.age + ' · origin ' + r.dice.origin +
           (r.dice.american ? '→' + r.dice.american : '→d20 ' + r.dice.country) +
@@ -1016,6 +1159,13 @@
         armed.call(roll, ev);
       };
       acts.appendChild(roll);
+      const more = SB.el('button', 'roll-more', '▾');
+      more.title = 'Set the person by hand: pick or roll each trait — sex, age, origin, clothing, looks, name';
+      more.onclick = function (ev) {
+        ev.stopPropagation();
+        personPop(more, per, usePerson);
+      };
+      acts.appendChild(more);
       descLabel.appendChild(acts);
     }
     d.className = 'persona-text';
