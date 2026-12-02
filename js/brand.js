@@ -40,11 +40,15 @@
     '',
     'TEXTURE & REALISM',
     '- Real skin: pores, fine lines, natural unevenness and colour variation.',
-    '- Real materials: fabric weave and creases, worn edges, scuffs, dust and fingerprints on surfaces.',
+    '- Real materials: fabric weave and natural folds, the true grain, sheen and edges of real surfaces.',
     '- Subtle film grain. The frame should feel like a real moment someone photographed.',
     '- Natural expressions and relaxed body language, caught mid-action \u2014 never posed for the camera.',
     '- People look like real, ordinary people, not models: everyday faces with asymmetry and character, ' +
       'natural builds, visible age, unretouched skin.',
+    /* They are the client's people, on the day of a shoot (2026-12-02): real,
+       never dishevelled, tired or shabby. */
+    '- They are put together for the day of a shoot: neat, freshly styled hair, clean, well-fitted, ' +
+      'pressed clothes, a fresh and rested look. Real, but never dishevelled, tired, scruffy or shabby.',
     '',
     'AVOID \u2014 THE AI LOOK',
     '- Plastic, airbrushed or waxy skin; a glossy CGI sheen; over-sharpened detail.',
@@ -151,7 +155,8 @@
     'or surface is the whole content of the frame.',
     '- TEXTURE & REALISM and AVOID still apply in full: this must look like a photograph of a real ' +
     'thing, not a render. A person is photographed as they are \u2014 an ordinary, real-looking person, ' +
-    'natural and unretouched, never a model or a glamour portrait.'
+    'natural and unretouched, never a model or a glamour portrait \u2014 and groomed for a shoot: neat hair, ' +
+    'clean, pressed clothes, never dishevelled.'
   ].join('\n');
 
   /* The craft rules for movement. True of every video job, full-reference or

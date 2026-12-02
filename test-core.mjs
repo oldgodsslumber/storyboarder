@@ -4299,7 +4299,8 @@ console.log('\n— roll a person: dice, weighted to the everyday —');
   let r = SB.Personas.rollPerson(seq([0.7, 0.3, 0.1, 0.4, 0.5, 0, 0.55, 0, 0]));
   eq(r.dice, { sex: 5, age: 2, origin: 1, style: 3, looks: 4, american: 4 }, 'one d6 per trait, in order');
   eq(r.text, 'Woman, 27, Latina American. Clothing: business casual — tailored trousers, a soft blouse, ' +
-    'a fine-knit cardigan, leather loafers. Looks: ordinary, pleasant, everyday.',
+    'a fine-knit cardigan, leather loafers. Looks: ordinary, pleasant, everyday. Groomed for the shoot: ' +
+    'neat, freshly styled hair, light natural makeup, clean, pressed clothes.',
     'the description reads as a person, not as dice — and each line says what it is about');
   eq(r.name, 'Sofia Garcia', 'a Latina American is named from the Mexican tables');
 
@@ -4334,6 +4335,14 @@ console.log('\n— roll a person: dice, weighted to the everyday —');
   eq(badText, 0, 'every roll labels its clothing and its looks');
   eq((JSON.stringify(SB.Personas.STYLE_WORDS).match(/\b(sweat(?:pants|shirts?|suit)?|jogger\w*|hoodie|legging\w*|cargo|flannel|t-shirt|tee|canvas|sandals?|graphic|athletic|running|hiking|fleece|cap|and tie|tuxedo|gown|evening)\b/gi) || []),
     [], 'everyone is dressed like a client: never sloppy, never overdressed');
+  {
+    const who = SB.Brand.DEFAULT + SB.Brand.REFERENCE_RIDER + SB.Personas.KINDS.filter(k => k.id === 'person')[0].refBrief +
+      SB.Personas.rollPerson().text;
+    eq((who.match(/\b(tired eyes|lived[- ]in hair|hair that is lived in|blemish\w*|worn edges|scuffs?|dust|stubble|unkempt|messy)\b/gi) || []), [],
+      'nothing asks for a person to look dishevelled, tired or neglected');
+    eq(/groomed for (the|a) shoot/i.test(SB.Personas.rollPerson().text) && /never dishevelled/.test(SB.Brand.DEFAULT), true,
+      'and the roll and the house style both say they came groomed for the shoot');
+  }
   eq(Object.values(SB.Personas.STYLE_WORDS).every(function (w) { return w.label && w.man && w.woman; }), true,
     'each style is worded for a man and for a woman');
   eq(c.average / n > 0.6, true, 'most rolls are ordinary looking (' + (c.average / n).toFixed(2) + ')');

@@ -56,7 +56,8 @@
       refBrief: 'a clean, front-facing reference frame of this person: plain background, ' +
         'even natural light, a relaxed, natural expression, full length from head to feet with the whole ' +
         'outfit in frame. They look like a real, ordinary person photographed as they are \u2014 ' +
-        'everyday features, natural build, real skin texture, no retouching, no model looks. ' + NEUTRAL_REF
+        'everyday features, natural build, real skin texture, no retouching, no model looks \u2014 but ' +
+        'groomed for the shoot: neat, styled hair and clean, pressed clothes. ' + NEUTRAL_REF
     },
     {
       id: 'place', label: 'Location', plural: 'Locations', one: 'location',
@@ -1100,7 +1101,7 @@
       desc: 'who they are on camera and, critically, exactly what they look like and are WEARING. ' +
         'Age range, build, hair, skin tone, and a specific outfit described down to fabric and colour. ' +
         'This text is what keeps them identical from shot to shot, so be concrete and complete. ' +
-        'They are ordinary people who do this work, not models or actors: everyday faces with real asymmetry and character, natural builds of every kind, visible age (lines, greying, a little weight, tired eyes where it fits), hair that is lived in, skin with its texture and blemishes. Attractive the way real people are, never glamorous: no chiselled jaws, flawless skin, perfect teeth, sculpted brows or catalogue looks. Describe one or two specific, ordinary features that make them this person.'
+        'They are ordinary people who do this work, not models or actors: everyday faces with real asymmetry and character, natural builds of every kind, visible age (lines, greying, a little weight), skin with its real texture. They are our clients on the day of a video shoot, so they are put together: neat, freshly styled hair, clean, well-fitted, pressed clothes, a fresh and rested look \u2014 never dishevelled, tired, scruffy or shabby. Attractive the way real people are, never glamorous: no chiselled jaws, flawless skin, perfect teeth, sculpted brows or catalogue looks. Describe one or two specific, ordinary features that make them this person.'
     },
     place: {
       ask: 'recurring',
@@ -1233,6 +1234,10 @@
     latino: { man: 'Latino American', woman: 'Latina American' },
     black: { man: 'Black American', woman: 'Black American' },
     asian: { man: 'Asian American', woman: 'Asian American' },
+    groomed: {
+      man: 'Groomed for the shoot: neat, freshly cut hair, clean-shaven or a neatly trimmed beard, clean, pressed clothes.',
+      woman: 'Groomed for the shoot: neat, freshly styled hair, light natural makeup, clean, pressed clothes.'
+    },
     plain: 'Looks: plain, unremarkable features.',
     average: 'Looks: ordinary, pleasant, everyday.',
     striking: 'Looks: noticeably good-looking, but a real person, not a model.'
@@ -1340,7 +1345,7 @@
     }
     const sw = STYLE_WORDS[style];
     const text = (sex === 'man' ? 'Man' : 'Woman') + ', ' + age + ', ' + people + '. ' +
-      'Clothing: ' + sw.label + ' — ' + sw[sex] + '. ' + ROLL_WORDS[looks];
+      'Clothing: ' + sw.label + ' — ' + sw[sex] + '. ' + ROLL_WORDS[looks] + ' ' + ROLL_WORDS.groomed[sex];
     return { dice: dice, sex: sex, age: age, origin: origin, people: people, name: name,
       style: style, looks: looks, text: text };
   }
