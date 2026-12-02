@@ -982,9 +982,7 @@
       const roll = SB.el('button', 'roll-person', '🎲 roll a person');
       roll.title = 'Roll a d6 each for sex, age, ethnicity, clothing style and looks — weighted to the everyday ' +
         'person — and write the result as the description';
-      roll.onclick = function () {
-        if ((per.description || '').trim() &&
-          !confirm('Replace this description with a rolled one?')) return;
+      const doRoll = function () {
         const r = SB.Personas.rollPerson();
         /* The name comes with the roll only while it is nobody's choice: empty,
            the placeholder, or exactly the name the last roll gave. Anything
@@ -1003,6 +1001,19 @@
           ' · age ' + r.dice.age + ' · origin ' + r.dice.origin +
           (r.dice.american ? '→' + r.dice.american : '→d20 ' + r.dice.country) +
           ' · style ' + r.dice.style + (r.dice.special ? '→' + r.dice.special : '') + ' · looks ' + r.dice.looks);
+      };
+      /* Asked in the card, like a delete: over a written description the
+         button becomes the question and a second click rolls. An empty one
+         just rolls. */
+      SB.armButton(roll, 'replace the description?', doRoll);
+      const armed = roll.onclick;
+      roll.onclick = function (ev) {
+        if (!roll.classList.contains('arm') && !(per.description || '').trim()) {
+          ev.stopPropagation();
+          doRoll();
+          return;
+        }
+        armed.call(roll, ev);
       };
       acts.appendChild(roll);
       descLabel.appendChild(acts);

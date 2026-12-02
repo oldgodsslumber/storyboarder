@@ -99,7 +99,8 @@ window.SB = window.SB || {};
       document.removeEventListener('keydown', esc, true);
     }
     function away(ev) { if (ev.target !== btn) disarm(); }
-    function esc(ev) { if (ev.key === 'Escape') disarm(); }
+    /* the Esc is the question's answer, not also a "close this panel" */
+    function esc(ev) { if (ev.key === 'Escape' && armed) { ev.stopPropagation(); ev.preventDefault(); disarm(); } }
     btn.onclick = function (ev) {
       ev.stopPropagation();
       if (armed) { disarm(); run(); return; }

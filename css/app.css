@@ -108,6 +108,7 @@ button,input,select,textarea{font:inherit;color:inherit}
    itself, and a second click on the same button does it. */
 .mini.arm{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:600}
 .mini.arm:hover{border-color:var(--danger);color:#fff}
+.lbl-actions button.arm{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:600}
 .save-state{color:var(--fg-dim);font-size:11px;min-width:74px}
 .save-state.dirty{color:var(--accent2)}
 /* how many generations are in the air, on the button that opens the panel the

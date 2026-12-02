@@ -1071,13 +1071,18 @@
         var confirmWasR = window.confirm, askedR = 0;
         var askWas = SB.Prompts.raw, wrote = 0;
         SB.Prompts.raw = function () { wrote++; return askWas.apply(this, arguments); };
-        window.confirm = function () { askedR++; return false; };
-        rollCard.querySelector('.roll-person').click();
-        t('a description already written is asked about, and kept on no',
-          askedR === 1 && per2.description === 'Navy work shirt.' && rollBox.value === 'Navy work shirt.',
-          askedR + ' / ' + per2.description);
         window.confirm = function () { askedR++; return true; };
-        rollCard.querySelector('.roll-person').click();
+        var rollBtn = rollCard.querySelector('.roll-person');
+        rollBtn.click();
+        t('over a written description the button asks, in the card',
+          rollBtn.classList.contains('arm') && /replace/.test(rollBtn.textContent) &&
+          per2.description === 'Navy work shirt.' && rollBox.value === 'Navy work shirt.',
+          rollBtn.textContent + ' / ' + per2.description);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        t('Esc backs out, keeps it, and leaves the library open', !rollBtn.classList.contains('arm') &&
+          per2.description === 'Navy work shirt.' && !!document.querySelector('.lib-tabs'), rollBtn.textContent);
+        rollBtn.click();
+        rollBtn.click();
         t('on yes the rolled person replaces it, in the box and on the subject',
           /^(Man|Woman), \d+, /.test(per2.description) && rollBox.value === per2.description,
           per2.description);
@@ -1085,10 +1090,9 @@
         per2.description = '';
         rollBox.value = '';
         per2.name = 'New person';
-        askedR = 0;
-        rollCard.querySelector('.roll-person').click();
-        t('an empty description is filled without asking', askedR === 0 && /^(Man|Woman), /.test(per2.description),
-          askedR + ' / ' + per2.description);
+        rollBtn.click();
+        t('an empty description is filled without asking',
+          !rollBtn.classList.contains('arm') && /^(Man|Woman), /.test(per2.description), per2.description);
         t('the placeholder name is replaced by a rolled one, in the box too',
           /^\S+( \S+)+$/.test(per2.name) && per2.name !== 'New person' &&
           rollCard.querySelector('.persona-name').value === per2.name, per2.name);
@@ -1098,18 +1102,20 @@
           x.name = 'Zed Rerolled';
           return x;
         };
-        rollCard.querySelector('.roll-person').click();
+        rollBtn.click();
+        rollBtn.click();
         SB.Personas.rollPerson = rollWas;
-        t('a re-roll over a rolled person renames them again',
-          askedR === 1 && per2.name === 'Zed Rerolled', askedR + ' / ' + per2.name);
+        t('a re-roll over a rolled person renames them again', per2.name === 'Zed Rerolled', per2.name);
         var nmBox = rollCard.querySelector('.persona-name');
         nmBox.value = 'Detective Kay';
         nmBox.dispatchEvent(new Event('input'));
-        rollCard.querySelector('.roll-person').click();
+        rollBtn.click();
+        rollBtn.click();
         t('a name typed over a rolled one is kept on the next roll', per2.name === 'Detective Kay', per2.name);
         per2.name = 'Technician';
         rollCard.querySelector('.persona-name').value = 'Technician';
         t('the roll never calls the writer', wrote === 0, wrote);
+        t('and never opens a pop-up', askedR === 0, askedR);
         SB.Prompts.raw = askWas;
         window.confirm = confirmWasR;
         per2.description = 'Navy work shirt.';
